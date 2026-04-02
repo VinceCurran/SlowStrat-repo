@@ -1,8 +1,8 @@
 using System;
 using System.Threading.Tasks;
 using SlackNet;
-using SlackNet.WebApi;
 using SlackStrategyGame.GameLogic;
+using SlackMessage = SlackNet.WebApi.Message;
 
 namespace SlackStrategyGame.SlackBot;
 
@@ -19,7 +19,7 @@ public class SlackNotifier : IGameNotifier
     public async Task NotifyAsync(string slackUserId, string message)
     {
         // Slack accepts a user ID as the channel value for DMs
-        await _slack.Chat.PostMessage(new Message
+        await _slack.Chat.PostMessage(new SlackMessage
         {
             Channel = slackUserId,
             Text = message

@@ -21,3 +21,8 @@ spec:
             secretKeyRef:
               name: slack-secrets
               key: bot-token
+        - name: SLACK_APP_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: slack-secrets
+              key: app-token

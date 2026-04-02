@@ -1,0 +1,17 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(dotnet build:*)",
+      "Bash(dotnet list:*)",
+      "Read(//c/Users/vcurr/.nuget/packages/slacknet/0.16.1/**)",
+      "Bash(dotnet nuget:*)",
+      "Bash(dotnet package:*)",
+      "Bash(curl -s \"https://api.nuget.org/v3-flatcontainer/slacknet/index.json\")",
+      "Bash(dotnet add:*)",
+      "Read(//c/Users/vcurr/.nuget/packages/slacknet/0.17.10/**)",
+      "Read(//c/Users/vcurr/.nuget/packages/slacknet/0.17.10/lib//**)",
+      "Read(//tmp/**)",
+      "Bash(dotnet run:*)"
+    ]
+  }
+}

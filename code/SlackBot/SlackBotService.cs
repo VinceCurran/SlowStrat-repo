@@ -4,35 +4,43 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Hosting;
 using SlackNet;
 using SlackNet.Events;
-using Slack.NetStandard;
+using SlackNet.SocketMode;
 
 namespace SlackStrategyGame.SlackBot;
 
 public class SlackBotService : BackgroundService
 {
-    private readonly ISlackApiClient _slack;
-    private readonly SlackSocketModeClient _socket;
+    private readonly ISlackSocketModeClient _socket;
     private readonly SlackCommandHandler _handler;
 
-    public SlackBotService(GameEngine engine, SlackCommandHandler handler)
+    public SlackBotService(SlackCommandHandler handler)
     {
-        var token = Environment.GetEnvironmentVariable("SLACK_BOT_TOKEN");
-        _slack = new SlackServiceBuilder().UseApiToken(token).GetApiClient();
-        _socket = new SlackServiceBuilder().UseApiToken(token).UseSocketMode().SocketModeClient;
+        var botToken = Environment.GetEnvironmentVariable("SLACK_BOT_TOKEN");
+        var appToken = Environment.GetEnvironmentVariable("SLACK_APP_TOKEN");
+
         _handler = handler;
+        _socket = new SlackServiceBuilder()
+            .UseApiToken(botToken)
+            .UseAppLevelToken(appToken)
+            .RegisterEventHandler(new MessageEventHandler(_handler))
+            .GetSocketModeClient();
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        _socket.OnEvent<MessageEvent>(async e =>
-        {
-            if (e.Message.Text?.StartsWith("/order") == true)
-            {
-                await _handler.HandleCommand(e.Message.User, e.Message.Text, e.Channel);
-            }
-        });
-
-        await _socket.Connect();
+        await _socket.Connect(new SocketModeConnectionOptions(), stoppingToken);
     }
 }
 
+file sealed class MessageEventHandler : IEventHandler<MessageEvent>
+{
+    private readonly SlackCommandHandler _handler;
+
+    public MessageEventHandler(SlackCommandHandler handler) => _handler = handler;
+
+    public async Task Handle(MessageEvent slackEvent)
+    {
+        if (slackEvent.Text?.StartsWith("/order") == true)
+            await _handler.HandleCommand(slackEvent.User, slackEvent.Text, slackEvent.Channel);
+    }
+}
