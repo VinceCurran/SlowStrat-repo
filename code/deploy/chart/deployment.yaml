@@ -1,0 +1,23 @@
+  apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: strategy-game-bot
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: strategy-game
+  template:
+    metadata:
+      labels:
+        app: strategy-game
+    spec:
+      containers:
+      - name: strategy-game
+        image: yourregistry/strategy-game:latest
+        env:
+        - name: SLACK_BOT_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: slack-secrets
+              key: bot-token

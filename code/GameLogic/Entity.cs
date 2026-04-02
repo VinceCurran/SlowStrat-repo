@@ -1,0 +1,31 @@
+using System.Collections.Generic;
+
+namespace SlackStrategyGame.GameLogic;
+
+public enum EntityType { King, General, Army, Messenger }
+
+public abstract class Entity
+{
+    public string Id { get; }
+    public EntityType Type { get; }
+    public string FactionId { get; }
+    public Region Location { get; set; }
+    public List<ITrigger> Triggers { get; } = new();
+
+    protected Entity(string id, EntityType type, string factionId, Region location)
+    {
+        Id = id;
+        Type = type;
+        FactionId = factionId;
+        Location = location;
+    }
+
+    public void HandleEvent(GameEvent gameEvent, GameState state)
+    {
+        foreach (var trigger in Triggers)
+        {
+            if (trigger.CanHandle(gameEvent))
+                trigger.Handle(gameEvent, state);
+        }
+    }
+}
