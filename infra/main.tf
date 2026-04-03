@@ -15,6 +15,20 @@ provider "oci" {
   region           = var.region
 }
 
+# ── Tag namespace (used by dynamic group matching rule) ──────────────────────
+
+resource "oci_identity_tag_namespace" "slowstrat" {
+  compartment_id = var.compartment_ocid
+  name           = "slowstrat"
+  description    = "Tags for SlowStrat resources"
+}
+
+resource "oci_identity_tag" "role" {
+  tag_namespace_id = oci_identity_tag_namespace.slowstrat.id
+  name             = "role"
+  description      = "Role tag for SlowStrat instances"
+}
+
 # ── Vault (stores Slack tokens) ──────────────────────────────────────────────
 
 resource "oci_kms_vault" "main" {
@@ -150,6 +164,10 @@ resource "oci_core_instance" "main" {
     assign_public_ip = true
   }
 
+  defined_tags = {
+    "slowstrat.role" = "bot"
+  }
+
   metadata = {
     ssh_authorized_keys = var.ssh_public_key
     user_data           = base64encode(templatefile("${path.module}/user_data.sh", {
@@ -159,6 +177,12 @@ resource "oci_core_instance" "main" {
       region                = var.region
     }))
   }
+
+  # Ensure IAM policy exists before the instance boots and runs user_data.sh
+  depends_on = [
+    oci_identity_policy.slowstrat_vault_read,
+    oci_identity_tag.role,
+  ]
 }
 
 data "oci_identity_availability_domains" "main" {
@@ -172,8 +196,8 @@ resource "oci_identity_dynamic_group" "slowstrat_vm" {
   name           = "slowstrat-vm-group"
   description    = "Dynamic group for the SlowStrat VM instance"
 
-  # Matches the specific instance by OCID
-  matching_rule = "instance.id = '${oci_core_instance.main.id}'"
+  # Matches all instances in the compartment tagged with the slowstrat tag
+  matching_rule = "All {instance.compartment.id = '${var.compartment_ocid}', tag.slowstrat.role.value = 'bot'}"
 }
 
 resource "oci_identity_policy" "slowstrat_vault_read" {

@@ -1,9 +1,9 @@
 tenancy_ocid     = "ocid1.tenancy.oc1..aaaaaaaa3jv7ajkvbmo3uu4elxequkvmza3vyebvvim43gu6majwosfq35uq"
 user_ocid        = "ocid1.user.oc1..aaaaaaaajlmmrbfpnsruhpgg6hidhbyl37jfhy5hngw6vadyjnlbga4hfyca"
 fingerprint      = "c7:6c:d0:19:34:cc:a1:07:2b:90:c5:7c:37:9a:b1:ba"
-private_key_path = "./keys/vincent.curran@gmail.com-2026-04-03T15_37_50.591Z_public.pem"
+private_key_path = "./keys/vincent.curran@gmail.com-2026-04-03T15_37_15.808Z.pem"
 region           = "uk-london-1"
-compartment_ocid = ocid1.tenancy.oc1..aaaaaaaa3jv7ajkvbmo3uu4elxequkvmza3vyebvvim43gu6majwosfq35uq"
+compartment_ocid = "ocid1.tenancy.oc1..aaaaaaaa3jv7ajkvbmo3uu4elxequkvmza3vyebvvim43gu6majwosfq35uq"
 
 ssh_public_key   = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHEiIejW/wu1PhVntaVTCI5JbK6yqeuYaYE2Rc2R55/c slowstrat"
 
