@@ -164,3 +164,25 @@ resource "oci_core_instance" "main" {
 data "oci_identity_availability_domains" "main" {
   compartment_id = var.tenancy_ocid
 }
+
+# ── IAM: Dynamic Group + Policy (allows the VM to read Vault secrets) ─────────
+
+resource "oci_identity_dynamic_group" "slowstrat_vm" {
+  compartment_id = var.tenancy_ocid
+  name           = "slowstrat-vm-group"
+  description    = "Dynamic group for the SlowStrat VM instance"
+
+  # Matches the specific instance by OCID
+  matching_rule = "instance.id = '${oci_core_instance.main.id}'"
+}
+
+resource "oci_identity_policy" "slowstrat_vault_read" {
+  compartment_id = var.compartment_ocid
+  name           = "slowstrat-vault-read"
+  description    = "Allows the SlowStrat VM to read secrets from the Vault"
+
+  statements = [
+    "Allow dynamic-group ${oci_identity_dynamic_group.slowstrat_vm.name} to read secret-bundles in compartment id ${var.compartment_ocid} where target.vault.id = '${oci_kms_vault.main.id}'",
+    "Allow dynamic-group ${oci_identity_dynamic_group.slowstrat_vm.name} to use keys in compartment id ${var.compartment_ocid} where target.key.id = '${oci_kms_key.main.id}'",
+  ]
+}

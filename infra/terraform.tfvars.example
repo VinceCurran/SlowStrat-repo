@@ -1,0 +1,13 @@
+tenancy_ocid     = "ocid1.tenancy.oc1..aaaaaaaa3jv7ajkvbmo3uu4elxequkvmza3vyebvvim43gu6majwosfq35uq"
+user_ocid        = "ocid1.user.oc1..aaaaaaaajlmmrbfpnsruhpgg6hidhbyl37jfhy5hngw6vadyjnlbga4hfyca"
+fingerprint      = "c7:6c:d0:19:34:cc:a1:07:2b:90:c5:7c:37:9a:b1:ba"
+private_key_path = "./keys/vincent.curran@gmail.com-2026-04-03T15_37_50.591Z_public.pem"
+region           = "uk-london-1"
+compartment_ocid = ocid1.tenancy.oc1..aaaaaaaa3jv7ajkvbmo3uu4elxequkvmza3vyebvvim43gu6majwosfq35uq"
+
+ssh_public_key   = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHEiIejW/wu1PhVntaVTCI5JbK6yqeuYaYE2Rc2R55/c slowstrat"
+
+slack_bot_token  = "xoxb-9167097967681-9224621406148-IE1h5BH0iytBzeX4Zr7dSqEs"
+slack_app_token  = "xapp-1-A094HNN284S-9147577163459-9cf862c60546eb9a1e17064e546ea98e82ff3119516d5562e0ee57c310ca5636"
+
+container_image  = "ghcr.io/yourorg/strategy-game:latest"
