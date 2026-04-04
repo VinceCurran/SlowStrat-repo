@@ -15,15 +15,27 @@ provider "oci" {
   region           = var.region
 }
 
+# IAM resources (dynamic groups, policies, tags) must be created in the home region
+provider "oci" {
+  alias            = "home"
+  tenancy_ocid     = var.tenancy_ocid
+  user_ocid        = var.user_ocid
+  fingerprint      = var.fingerprint
+  private_key_path = var.private_key_path
+  region           = var.home_region
+}
+
 # ── Tag namespace (used by dynamic group matching rule) ──────────────────────
 
 resource "oci_identity_tag_namespace" "slowstrat" {
+  provider       = oci.home
   compartment_id = var.compartment_ocid
   name           = "slowstrat"
   description    = "Tags for SlowStrat resources"
 }
 
 resource "oci_identity_tag" "role" {
+  provider         = oci.home
   tag_namespace_id = oci_identity_tag_namespace.slowstrat.id
   name             = "role"
   description      = "Role tag for SlowStrat instances"
@@ -146,7 +158,7 @@ data "oci_core_images" "ubuntu_arm" {
 resource "oci_core_instance" "main" {
   compartment_id      = var.compartment_ocid
   display_name        = "slowstrat-vm"
-  availability_domain = data.oci_identity_availability_domains.main.availability_domains[0].name
+  availability_domain = data.oci_identity_availability_domains.main.availability_domains[var.availability_domain_index].name
   shape               = "VM.Standard.A1.Flex"
 
   shape_config {
@@ -192,6 +204,7 @@ data "oci_identity_availability_domains" "main" {
 # ── IAM: Dynamic Group + Policy (allows the VM to read Vault secrets) ─────────
 
 resource "oci_identity_dynamic_group" "slowstrat_vm" {
+  provider       = oci.home
   compartment_id = var.tenancy_ocid
   name           = "slowstrat-vm-group"
   description    = "Dynamic group for the SlowStrat VM instance"
@@ -201,6 +214,7 @@ resource "oci_identity_dynamic_group" "slowstrat_vm" {
 }
 
 resource "oci_identity_policy" "slowstrat_vault_read" {
+  provider       = oci.home
   compartment_id = var.compartment_ocid
   name           = "slowstrat-vault-read"
   description    = "Allows the SlowStrat VM to read secrets from the Vault"

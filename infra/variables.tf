@@ -20,7 +20,13 @@ variable "private_key_path" {
 }
 
 variable "region" {
-  description = "OCI region (must support Always Free A1)"
+  description = "OCI region for compute resources (must support Always Free A1)"
+  type        = string
+  default     = "us-ashburn-1"
+}
+
+variable "home_region" {
+  description = "OCI home region (where the tenancy was created — used for IAM resources)"
   type        = string
   default     = "uk-london-1"
 }
@@ -45,6 +51,12 @@ variable "slack_app_token" {
 variable "ssh_public_key" {
   description = "SSH public key for VM access"
   type        = string
+}
+
+variable "availability_domain_index" {
+  description = "Index of the availability domain to use (0, 1, or 2) — try incrementing if capacity is full"
+  type        = number
+  default     = 0
 }
 
 variable "container_image" {
