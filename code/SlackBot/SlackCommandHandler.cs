@@ -35,7 +35,7 @@ public class SlackCommandHandler
         string recipientId = parts[1];
         string content = parts[2];
 
-        string response = _game.DispatchOrder(userId, recipientId, content);
+        string response = await _game.DispatchOrderAsync(userId, recipientId, content);
         await _slack.Chat.PostMessage(new SlackMessage { Channel = channel, Text = response });
     }
 }

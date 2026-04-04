@@ -16,6 +16,8 @@ public class GameLoopService : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        await _engine.InitializeAsync();
+
         while (!stoppingToken.IsCancellationRequested)
         {
             await _engine.ProcessDueEventsAsync();

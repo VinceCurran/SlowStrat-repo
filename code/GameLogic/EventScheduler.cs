@@ -6,17 +6,26 @@ namespace SlackStrategyGame.GameLogic;
 public class EventScheduler
 {
     private readonly PriorityQueue<GameEvent, DateTime> _queue = new();
+    private readonly List<GameEvent> _unpersisted = new();
 
     public void Schedule(GameEvent gameEvent)
     {
         _queue.Enqueue(gameEvent, gameEvent.ScheduledTime);
+        _unpersisted.Add(gameEvent);
     }
 
     public IEnumerable<GameEvent> GetDueEvents(DateTime now)
     {
-        while (_queue.TryPeek(out var _, out var time) && time <= now)
-        {
+        while (_queue.TryPeek(out _, out var time) && time <= now)
             yield return _queue.Dequeue();
-        }
+    }
+
+    // Returns events added since the last call (e.g. by triggers) so GameEngine
+    // can persist them. Clears the buffer after returning.
+    public IReadOnlyList<GameEvent> UnpersistedEvents()
+    {
+        var snapshot = new List<GameEvent>(_unpersisted);
+        _unpersisted.Clear();
+        return snapshot;
     }
 }

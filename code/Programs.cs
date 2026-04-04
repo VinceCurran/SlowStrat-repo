@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -20,6 +21,18 @@ var builder = Host.CreateDefaultBuilder(args)
         services.AddSingleton<SlackBotService>();
         services.AddHostedService(p => p.GetRequiredService<SlackBotService>());
         services.AddHostedService<GameLoopService>();
+
+        var storeType = context.Configuration.GetValue<string>("EventStore", "InMemory");
+        if (storeType == "Postgres")
+        {
+            var connectionString = context.Configuration.GetConnectionString("GameEvents");
+            services.AddDbContextFactory<GameEventsDbContext>(opts => opts.UseNpgsql(connectionString));
+            services.AddSingleton<IEventStore, PostgresEventStore>();
+        }
+        else
+        {
+            services.AddSingleton<IEventStore, InMemoryEventStore>();
+        }
     });
 
 await builder.Build().RunAsync();

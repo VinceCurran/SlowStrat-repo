@@ -1,4 +1,4 @@
-  apiVersion: apps/v1
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: strategy-game-bot
@@ -26,3 +26,10 @@ spec:
             secretKeyRef:
               name: slack-secrets
               key: app-token
+        - name: EventStore
+          value: "Postgres"
+        - name: ConnectionStrings__GameEvents
+          valueFrom:
+            secretKeyRef:
+              name: postgres-credentials
+              key: connection-string

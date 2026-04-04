@@ -1,0 +1,370 @@
+# SlowStrat
+
+A multiplayer real-time strategy game played through Slack. Inspired by pre-modern command and control — orders travel across the map carried by physical messengers, armies march in real time, and you never have instant knowledge of the battlefield.
+
+## Concept
+
+You play as a king or queen issuing orders to generals. The core mechanic is **realistic delay**:
+
+- Orders are carried by messengers who physically travel the map
+- A messenger can be intercepted, killed, or delayed
+- Armies march at realistic speeds
+- Acknowledgements travel back the same way
+
+**Example:** Your general is 2 game-days away and you order him to march to a city 3 game-days from his position.
+
+| Event | When |
+|---|---|
+| You send the order | Day 0 |
+| Messenger reaches the general | Day 2 |
+| General begins marching | Day 2 |
+| Army arrives at the city | Day 5 |
+| You receive "general is marching" message | Day 4 (2 days back) |
+
+Time runs in real time with a configurable multiplier (e.g. `1440` = 1 game-day per real minute).
+
+---
+
+## How to play
+
+Send a Slack message in the bot's channel:
+
+```
+/order GeneralL move to Prague
+```
+
+Format: `/order [recipientId] [message content]`
+
+The bot will confirm the messenger has been dispatched and how long until they arrive. You'll receive further Slack DMs as events unfold.
+
+---
+
+## Architecture
+
+```
+Slack message
+    │
+    ▼
+SlackBotService          (Socket Mode listener)
+    │
+    ▼
+SlackCommandHandler      (parses /order command)
+    │
+    ▼
+GameEngine.DispatchOrder (spawns a Messenger entity on the map)
+    │
+    ▼
+EventScheduler           (priority queue of future events)
+    │
+    ▼
+GameLoopService          (ticks every second, fires due events)
+    │
+    ├── MessengerArrivesEvent → recipient's Triggers fire
+    │       └── MoveOrderTrigger → schedules army march + spawns ack messenger
+    │
+    └── EntityArrivesEvent → entity location updated + king notified via Slack DM
+```
+
+### Core model
+
+**Entities** — everything on the map inherits from `Entity`:
+
+| Class | Description |
+|---|---|
+| `King` | The player. Has a `SlackUserId` for DM notifications. Can move. |
+| `General` | Commands armies. Has `MoveOrderTrigger` by default. |
+| `Army` | A military unit with a `Size`. |
+| `Messenger` | Carries a `Message` to a recipient. Can be killed — which cancels delivery. |
+
+**Events** — scheduled in the `EventScheduler` priority queue, fired by `GameLoopService`:
+
+| Event | Meaning |
+|---|---|
+| `MessengerArrivesEvent` | A messenger reaches their recipient and delivers the message. |
+| `EntityArrivesEvent` | A general or army completes a march and arrives at a region. |
+
+**Triggers** — each entity holds a list of `ITrigger`. When an event fires for an entity, all matching triggers run and may schedule new events or spawn new messengers.
+
+| Trigger | Fires when | Does |
+|---|---|---|
+| `MoveOrderTrigger` | General receives a "move to X" message | Schedules march + dispatches ack messenger back to sender |
+
+**Map** — a graph of `Region` nodes with weighted edges (travel time in game-days). `Map.ShortestTravelTime` uses Dijkstra to find the fastest route between any two regions.
+
+### Event store
+
+Game state is persisted via an **event sourcing** pattern. Two implementations share a common `IEventStore` interface:
+
+| Implementation | When to use |
+|---|---|
+| `InMemoryEventStore` | Local development — no database, state resets on restart |
+| `PostgresEventStore` | Production / cluster — full durability, survives restarts |
+
+Controlled by `appsettings.json`:
+
+```json
+{ "EventStore": "InMemory" }
+```
+
+Or via environment variable in Kubernetes:
+```yaml
+- name: EventStore
+  value: "Postgres"
+- name: ConnectionStrings__GameEvents
+  valueFrom:
+    secretKeyRef:
+      name: postgres-credentials
+      key: connection-string
+```
+
+**What is stored:**
+
+| Table | Contents |
+|---|---|
+| `fired_events` | Append-only log of everything that has happened — used to rebuild state on restart |
+| `pending_events` | Events scheduled but not yet fired — restored to the scheduler on restart |
+
+**Fired event types logged:**
+
+| EventType | When | Rebuilds |
+|---|---|---|
+| `EntityRegistered` | Entity added to the game (king, general, messenger) | Re-creates entity in registry |
+| `MessengerArrived` | Messenger delivered their message | Updates messenger's location |
+| `EntityArrived` | General/army completed a march | Updates entity's location |
+| `MessengerKilled` | Messenger intercepted | Marks messenger as dead |
+
+**Startup replay sequence:**
+1. Load all `fired_events` in order → replay each to rebuild entity positions
+2. Load all `pending_events` → deserialize and restore to `EventScheduler`
+3. If no events exist → seed fresh game state
+
+### Time
+
+`GameClock` converts game-days to real time using a multiplier:
+
+```json
+// appsettings.json
+{
+  "TimeMultiplier": 1.0
+}
+```
+
+| Multiplier | 1 game-day = |
+|---|---|
+| `1.0` | 1 real day (production) |
+| `1440` | 1 real minute (development) |
+| `86400` | 1 real second (testing) |
+
+---
+
+## Game loop
+
+The game runs as a single .NET process with two concurrent background services:
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│  GameLoopService  (ticks every real second)                 │
+│                                                             │
+│  loop:                                                      │
+│    events = EventScheduler.GetDueEvents(now)                │
+│    for each event:                                          │
+│      if MessengerArrivesEvent:                              │
+│        check messenger.IsAlive (could have been killed)     │
+│        move messenger to recipient's location               │
+│        call recipient.HandleEvent()  → triggers fire        │
+│        if recipient is King → Slack DM the player           │
+│                                                             │
+│      if EntityArrivesEvent:                                 │
+│        update entity.Location to destination                │
+│        call entity.HandleEvent()  → triggers fire           │
+│        find king of same faction → Slack DM the player      │
+└─────────────────────────────────────────────────────────────┘
+
+┌─────────────────────────────────────────────────────────────┐
+│  SlackBotService  (Socket Mode, always connected)           │
+│                                                             │
+│  on message starting with "/order":                         │
+│    parse recipientId + content                              │
+│    GameEngine.DispatchOrder(slackUserId, recipientId, msg)  │
+│      → create Message                                       │
+│      → create Messenger entity at King's location           │
+│      → schedule MessengerArrivesEvent at:                   │
+│           now + ShortestTravelTime(king, recipient)         │
+└─────────────────────────────────────────────────────────────┘
+```
+
+### Trigger execution
+
+When an event fires for an entity, each trigger on that entity is checked in order:
+
+```
+entity.HandleEvent(event, state)
+  for each trigger in entity.Triggers:
+    if trigger.CanHandle(event):
+      trigger.Handle(event, state)
+        → may schedule new events via state.Scheduler
+        → may register new Messenger entities via state.Entities
+        → may read/update entity positions via state.Map
+```
+
+Triggers are composable — a general could have multiple triggers (respond to move orders, respond to attack orders, etc.) and each fires independently.
+
+### Scheduling
+
+All timing goes through `GameClock.After(gameDays)` which applies the time multiplier:
+
+```
+realFireTime = DateTime.UtcNow + TimeSpan.FromDays(gameDays / multiplier)
+```
+
+Events are stored in a `PriorityQueue<GameEvent, DateTime>` keyed by fire time. The game loop dequeues everything with `ScheduledTime <= now` on each tick.
+
+---
+
+## Data structures
+
+### Entity
+
+```
+Entity (abstract)
+├── Id          string       unique identifier (e.g. "GeneralL")
+├── Type        EntityType   King | General | Army | Messenger
+├── FactionId   string       which kingdom this entity belongs to
+├── Location    Region       current position on the map
+└── Triggers    List<ITrigger>
+```
+
+### Message
+
+```
+Message
+├── Id          string (GUID)
+├── SenderId    string        entity ID of the sender
+├── RecipientId string        entity ID of the intended recipient
+├── Content     string        e.g. "move to Prague"
+└── SentAt      DateTime
+```
+
+A `Messenger` is an `Entity` that wraps a `Message` and travels to the recipient. If killed (`messenger.Kill()`), the `MessengerArrivesEvent` is ignored when it fires — the message is lost.
+
+### Map
+
+```
+Map
+└── regions: Dictionary<string, Region>
+    └── Region
+        ├── Name       string
+        └── Neighbors  Dictionary<Region, double>   (travel time in game-days)
+```
+
+Travel time between non-adjacent regions is resolved with Dijkstra's algorithm (`Map.ShortestTravelTime`). Edge weights are one-way — different travel times in each direction can be set (e.g. crossing a mountain pass is slower going up).
+
+### EventScheduler
+
+```
+PriorityQueue<GameEvent, DateTime>
+```
+
+All future state changes are expressed as events with a scheduled fire time. Nothing mutates game state directly — everything goes through the scheduler. This means the full future of the game is inspectable at any time (useful for debugging or displaying "pending events" to players).
+
+### GameState
+
+Single container passed to all triggers and the game engine:
+
+```
+GameState
+├── Map          Map
+├── Entities     EntityRegistry   (Dictionary<string, Entity> + typed queries)
+├── Scheduler    EventScheduler
+└── Clock        GameClock
+```
+
+Triggers receive `GameState` directly, giving them full access to spawn messengers, schedule events, and query the map — without coupling to `GameEngine`.
+
+---
+
+## Project structure
+
+```
+code/
+  Programs.cs                  Entry point, DI wiring
+  GameLogic/
+    Entity.cs                  Abstract base for all map entities
+    King.cs / General.cs / Army.cs / Messenger.cs
+    Message.cs                 Content carried by a Messenger
+    ITrigger.cs                Trigger interface
+    MoveOrderTrigger.cs        General responds to move orders
+    GameEvent.cs               Event types (MessengerArrives, EntityArrives)
+    EventScheduler.cs          Priority queue of future events
+    GameEngine.cs              Dispatches orders, processes events
+    GameLoopService.cs         Background service, ticks the scheduler
+    GameState.cs               Container: Map + Entities + Scheduler + Clock
+    EntityRegistry.cs          Typed entity lookup
+    GameClock.cs               Real-time to game-time conversion
+    Map.cs / Region.cs         Graph map with Dijkstra pathfinding
+    MapLoader.cs               Hardcoded starting map (Berlin ↔ Prague, 3 days)
+    IGameNotifier.cs           Notification interface
+    IEventStore.cs             Event store interface
+    InMemoryEventStore.cs      In-memory implementation (local/testing)
+    PostgresEventStore.cs      Postgres implementation (production)
+    GameEventsDbContext.cs     EF Core DbContext for Postgres
+    GameEventSerializer.cs     JSON serialization for scheduler events
+    PersistedEvent.cs          Fired event record (append-only log)
+    PendingEvent.cs            Scheduled event record (restored on restart)
+  SlackBot/
+    SlackBotService.cs         Socket Mode listener
+    SlackCommandHandler.cs     Parses /order commands
+    SlackNotifier.cs           Sends Slack DMs to players
+
+infra/
+  main.tf                      OCI infrastructure (VCN, VM, Vault, IAM)
+  variables.tf                 Input variables
+  outputs.tf                   VM public IP
+  user_data.sh                 Cloud-init: installs k3s, deploys the bot
+  terraform.tfvars.example     Template — copy to terraform.tfvars and fill in
+
+deploy/
+  chart/
+    deployment.yaml            Kubernetes deployment (app + event store config)
+    postgres.yaml              Postgres StatefulSet + headless Service
+    secret.yaml                Secret template (values injected by Terraform)
+```
+
+---
+
+## Infrastructure
+
+Runs on a single **Oracle Cloud Free Tier ARM VM** (`VM.Standard.A1.Flex`, 2 OCPU / 12GB RAM) running k3s.
+
+Slack tokens are stored in **OCI Vault** and fetched at boot via instance principal auth — no credentials stored on the VM.
+
+### Deploy
+
+Prerequisites:
+- [Terraform](https://developer.hashicorp.com/terraform/install)
+- OCI account with API key configured at `~/.oci/`
+- Docker image pushed to a registry
+
+```bash
+cd infra
+cp terraform.tfvars.example terraform.tfvars
+# fill in terraform.tfvars
+
+terraform init
+terraform apply -var-file="terraform.tfvars"
+```
+
+Terraform will output the VM's public IP. Boot progress can be watched with:
+
+```bash
+ssh ubuntu@<vm_public_ip> "tail -f /var/log/cloud-init-output.log"
+```
+
+### Required Slack configuration
+
+In the [Slack API dashboard](https://api.slack.com/apps):
+
+1. Enable **Socket Mode** → generates `SLACK_APP_TOKEN` (`xapp-...`)
+2. Add bot scopes: `chat:write`, `im:write`
+3. Subscribe to events: `message.im`, `message.channels`
+4. Install to workspace → generates `SLACK_BOT_TOKEN` (`xoxb-...`)
