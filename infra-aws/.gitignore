@@ -1,0 +1,6 @@
+*.tfvars
+!terraform.tfvars.example
+.terraform*
+terraform.tfstate*
+.DS_Store
+*.pem

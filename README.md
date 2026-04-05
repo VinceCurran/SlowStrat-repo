@@ -334,31 +334,54 @@ deploy/
 
 ## Infrastructure
 
-Runs on a single **Oracle Cloud Free Tier ARM VM** (`VM.Standard.A1.Flex`, 2 OCPU / 12GB RAM) running k3s.
+Two deployment options are provided, both using k3s with Postgres:
 
-Slack tokens are stored in **OCI Vault** and fetched at boot via instance principal auth — no credentials stored on the VM.
+### OCI Free Tier (infra-oci/)
 
-### Deploy
+**Hardware**: ARM VM (`VM.Standard.A1.Flex`, 2 OCPU / 12GB RAM) — **Always Free tier**
 
-Prerequisites:
-- [Terraform](https://developer.hashicorp.com/terraform/install)
-- OCI account with API key configured at `~/.oci/`
-- Docker image pushed to a registry
+**Secrets**: OCI Vault with instance principal auth (no credentials on VM)
 
 ```bash
-cd infra
+cd infra-oci
 cp terraform.tfvars.example terraform.tfvars
-# fill in terraform.tfvars
+# fill in terraform.tfvars with OCI credentials
 
 terraform init
-terraform apply -var-file="terraform.tfvars"
+terraform apply
 ```
 
-Terraform will output the VM's public IP. Boot progress can be watched with:
+See [infra-oci/README.md](infra-oci/README.md) for detailed OCI setup.
+
+### AWS Free Tier (infra-aws/)
+
+**Hardware**: t3.micro EC2 instance (1 vCPU, 1GB RAM) — **750 hours/month free**
+
+**Secrets**: AWS Secrets Manager with IAM instance profile
 
 ```bash
-ssh ubuntu@<vm_public_ip> "tail -f /var/log/cloud-init-output.log"
+cd infra-aws
+cp terraform.tfvars.example terraform.tfvars
+# fill in terraform.tfvars with AWS credentials and key pair
+
+terraform init
+terraform apply
 ```
+
+See [infra-aws/README.md](infra-aws/README.md) for detailed AWS setup and cost estimates.
+
+### Deploy Comparison
+
+| Feature | OCI | AWS |
+|---------|-----|-----|
+| Instance Type | ARM A1.Flex (2 OCPU, 12GB) | t3.micro (1 vCPU, 1GB) |
+| Free Tier | Always free | 750 hours/month |
+| Secrets Management | OCI Vault | AWS Secrets Manager (~$0.40/mo) |
+| Time to Provision | Often capacity constrained | Reliable, minutes |
+| Regional Availability | Limited | Wide |
+| Complexity | Higher (IAM, tags, dynamic groups) | Lower (simpler IAM) |
+
+Both setups are identical once running — same k3s cluster, same Postgres, same bot deployment.
 
 ### Required Slack configuration
 

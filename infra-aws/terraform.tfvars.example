@@ -1,0 +1,8 @@
+aws_region = "us-east-1"
+
+slack_bot_token = "xoxb-your-bot-token-here"
+slack_app_token = "xapp-your-app-token-here"
+
+key_pair_name = "your-aws-key-pair-name"
+
+container_image = "ghcr.io/yourorg/strategy-game:latest"
