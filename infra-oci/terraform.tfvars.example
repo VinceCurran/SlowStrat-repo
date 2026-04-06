@@ -10,4 +10,4 @@ ssh_public_key   = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHEiIejW/wu1PhVntaVTCI5J
 slack_bot_token  = "xoxb-9167097967681-9224621406148-IE1h5BH0iytBzeX4Zr7dSqEs"
 slack_app_token  = "xapp-1-A094HNN284S-9147577163459-9cf862c60546eb9a1e17064e546ea98e82ff3119516d5562e0ee57c310ca5636"
 
-container_image  = "ghcr.io/yourorg/strategy-game:latest"
+container_image  = "ghcr.io/vcurran/strategy-game:latest"

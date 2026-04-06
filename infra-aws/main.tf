@@ -9,6 +9,7 @@ terraform {
 
 provider "aws" {
   region = var.aws_region
+  profile = "default"
 }
 
 # ── IAM Role for EC2 instance (allows reading Secrets Manager) ──────────────────
@@ -62,6 +63,8 @@ resource "aws_iam_instance_profile" "slowstrat_profile" {
 resource "aws_secretsmanager_secret" "slack_bot_token" {
   name                    = "slowstrat/slack-bot-token"
   recovery_window_in_days = 7
+  # Secrets Manager does not support immediate re-use of this name while the secret is scheduled
+  # for deletion. If you see a name conflict after destroy, cancel deletion or delete the secret manually.
 }
 
 resource "aws_secretsmanager_secret_version" "slack_bot_token" {
@@ -72,6 +75,8 @@ resource "aws_secretsmanager_secret_version" "slack_bot_token" {
 resource "aws_secretsmanager_secret" "slack_app_token" {
   name                    = "slowstrat/slack-app-token"
   recovery_window_in_days = 7
+  # Secrets Manager does not support immediate re-use of this name while the secret is scheduled
+  # for deletion. If you see a name conflict after destroy, cancel deletion or delete the secret manually.
 }
 
 resource "aws_secretsmanager_secret_version" "slack_app_token" {

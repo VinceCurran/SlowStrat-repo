@@ -3,9 +3,9 @@ set -euo pipefail
 
 # ── Install AWS CLI and other required tools ───────────────────────────────────
 apt-get update -y
-apt-get install -y curl unzip python3 python3-pip jq
+apt-get install -y curl unzip python3 python3-pip jq awscli
 
-pip3 install awscli-local --quiet
+command -v aws >/dev/null 2>&1 || { echo "aws CLI installation failed" >&2; exit 1; }
 
 # ── Fetch Slack tokens from AWS Secrets Manager ────────────────────────────────
 AWS_REGION="${aws_region}"

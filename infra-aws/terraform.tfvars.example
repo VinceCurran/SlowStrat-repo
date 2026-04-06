@@ -1,8 +1,8 @@
 aws_region = "us-east-1"
 
-slack_bot_token = "xoxb-your-bot-token-here"
-slack_app_token = "xapp-your-app-token-here"
+slack_bot_token  = "xoxb-9167097967681-9224621406148-IE1h5BH0iytBzeX4Zr7dSqEs"
+slack_app_token  = "xapp-1-A094HNN284S-9147577163459-9cf862c60546eb9a1e17064e546ea98e82ff3119516d5562e0ee57c310ca5636"
 
-key_pair_name = "your-aws-key-pair-name"
+key_pair_name = "my-key"
 
 container_image = "ghcr.io/yourorg/strategy-game:latest"
