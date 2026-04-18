@@ -4,10 +4,10 @@ SlowStrat
 
 Bot User OAuth Token
 SLACK_BOT_TOKEN 
-xoxb-9167097967681-9224621406148-IE1h5BH0iytBzeX4Zr7dSqEs
+xoxb-your-bot-token
 
 
 App level Tokens
 
 Test01
-xapp-1-A094HNN284S-9147577163459-9cf862c60546eb9a1e17064e546ea98e82ff3119516d5562e0ee57c310ca5636
+xapp-your-app-token

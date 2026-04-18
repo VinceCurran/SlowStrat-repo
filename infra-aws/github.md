@@ -2,8 +2,8 @@
 
 terraform-packages
 
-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FF
+ghp_your-github-pat
 
 
 
-echo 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FF  | docker login ghcr.io -u VinceCurran --password-stdin
+echo ghp_your-github-pat | docker login ghcr.io -u VinceCurran --password-stdin
