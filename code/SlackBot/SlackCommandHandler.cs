@@ -1,41 +1,41 @@
-using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using SlackNet;
-using SlackStrategyGame.GameLogic;
 using SlackMessage = SlackNet.WebApi.Message;
 
 namespace SlackStrategyGame.SlackBot;
 
-public class SlackCommandHandler
+public class CommandDispatcher
 {
-    private readonly GameEngine _game;
+    private readonly IEnumerable<ICommand> _commands;
     private readonly ISlackApiClient _slack;
 
-    public SlackCommandHandler(GameEngine game)
+    public CommandDispatcher(IEnumerable<ICommand> commands, Commands.HelpCommand help)
     {
-        var token = Environment.GetEnvironmentVariable("SLACK_BOT_TOKEN");
+        var token = System.Environment.GetEnvironmentVariable("SLACK_BOT_TOKEN");
         _slack = new SlackServiceBuilder().UseApiToken(token).GetApiClient();
-        _game = game;
+        help.SetCommands(commands);
+        _commands = commands.Append(help);
     }
 
-    public async Task HandleCommand(string userId, string text, string channel)
+    public async Task HandleAsync(string userId, string text, string channel)
     {
-        // Format: /order [recipientId] [message content]
-        var parts = text.Split(" ", 3);
-        if (parts.Length < 3)
+        var normalized = text.TrimStart('/').Trim();
+        var command = _commands.FirstOrDefault(c => c.Matches(normalized));
+
+        string reply;
+        if (command != null)
         {
-            await _slack.Chat.PostMessage(new SlackMessage
-            {
-                Channel = channel,
-                Text = "Usage: /order [recipientId] [message]  e.g. /order GeneralL move to Prague"
-            });
-            return;
+            reply = await command.ExecuteAsync(userId, normalized);
+        }
+        else
+        {
+            var helpLines = _commands.Select(c => c.Help);
+            reply = "Unknown command. Type *help* for a full list, or try:\n" +
+                    string.Join("\n", helpLines.Select(h => "• " + h.Split('\n')[0]));
         }
 
-        string recipientId = parts[1];
-        string content = parts[2];
-
-        string response = await _game.DispatchOrderAsync(userId, recipientId, content);
-        await _slack.Chat.PostMessage(new SlackMessage { Channel = channel, Text = response });
+        await _slack.Chat.PostMessage(new SlackMessage { Channel = channel, Text = reply });
     }
 }

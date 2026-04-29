@@ -5,11 +5,18 @@ namespace SlackStrategyGame.GameLogic;
 public class Region
 {
     public string Name { get; }
+    public TerrainType Terrain { get; }
+    public Tuath? ParentTuath { get; }
+    public string? OwnedByFactionId { get; set; }
 
-    // Neighbor region -> travel time in game-days (one-way; set both directions explicitly in MapLoader)
     public Dictionary<Region, double> Neighbors { get; } = new();
 
-    public Region(string name) => Name = name;
+    public Region(string name, TerrainType terrain = TerrainType.Plain, Tuath? parentTuath = null)
+    {
+        Name = name;
+        Terrain = terrain;
+        ParentTuath = parentTuath;
+    }
 
     public void AddNeighbor(Region neighbor, double travelDays) =>
         Neighbors[neighbor] = travelDays;

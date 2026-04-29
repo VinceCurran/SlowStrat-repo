@@ -1,0 +1,33 @@
+using System.Threading.Tasks;
+using SlackStrategyGame.GameLogic;
+
+namespace SlackStrategyGame.SlackBot.Commands;
+
+public class OrderCommand : ICommand
+{
+    private readonly GameEngine _game;
+
+    public OrderCommand(GameEngine game) => _game = game;
+
+    public string Help => "order [recipient] to [message]  — dispatch an order via messenger\n  e.g. order General Alex to move to Meath";
+
+    public bool Matches(string text) =>
+        text.StartsWith("order ", System.StringComparison.OrdinalIgnoreCase) ||
+        text.StartsWith("/order ", System.StringComparison.OrdinalIgnoreCase);
+
+    public async Task<string> ExecuteAsync(string userId, string text)
+    {
+        var normalized = text.TrimStart('/').Trim();
+        if (normalized.StartsWith("order ", System.StringComparison.OrdinalIgnoreCase))
+            normalized = normalized.Substring("order ".Length);
+
+        var sep = normalized.IndexOf(" to ", System.StringComparison.OrdinalIgnoreCase);
+        if (sep < 0)
+            return "Usage: order [recipient] to [message]  e.g. order General Alex to move to Meath";
+
+        var recipientId = normalized.Substring(0, sep).Trim();
+        var content = normalized.Substring(sep + 4).Trim();
+
+        return await _game.DispatchOrderAsync(userId, recipientId, content);
+    }
+}

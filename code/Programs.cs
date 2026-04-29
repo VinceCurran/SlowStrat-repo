@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using SlackStrategyGame.GameLogic;
 using SlackStrategyGame.SlackBot;
+using SlackStrategyGame.SlackBot.Commands;
 
 var builder = Host.CreateDefaultBuilder(args)
     .ConfigureServices((context, services) =>
@@ -17,7 +18,14 @@ var builder = Host.CreateDefaultBuilder(args)
         services.AddSingleton(clock);
         services.AddSingleton<IGameNotifier, SlackNotifier>();
         services.AddSingleton<GameEngine>();
-        services.AddSingleton<SlackCommandHandler>();
+
+        // Commands — add new ICommand implementations here
+        services.AddSingleton<ICommand, OrderCommand>();
+        services.AddSingleton<ICommand, RecruitCommand>();
+        services.AddSingleton<ICommand, ShowCommand>();
+        services.AddSingleton<HelpCommand>(); // not ICommand — wired via CommandDispatcher
+
+        services.AddSingleton<CommandDispatcher>();
         services.AddSingleton<SlackBotService>();
         services.AddHostedService(p => p.GetRequiredService<SlackBotService>());
         services.AddHostedService<GameLoopService>();

@@ -1,6 +1,11 @@
 #!/bin/bash
 set -euo pipefail
 
+# ── Remove snapd (wastes CPU/RAM on a t3.micro) ────────────────────────────────
+systemctl stop snapd || true
+systemctl disable snapd || true
+apt-get purge -y snapd
+
 # ── Install AWS CLI and other required tools ───────────────────────────────────
 apt-get update -y
 apt-get install -y curl unzip python3 python3-pip jq awscli

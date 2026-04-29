@@ -207,17 +207,38 @@ public class GameEngine
 
     // ── Seeding ──────────────────────────────────────────────────────────────
 
+    public async Task<string> RecruitGeneralAsync(string slackUserId, string generalName)
+    {
+        var king = _state.Entities.AllOf<King>().FirstOrDefault(k => k.SlackUserId == slackUserId);
+        if (king == null) return "No kingdom found for your account.";
+
+        if (_state.Entities.AllOf<General>().Any(g => g.FactionId == king.FactionId))
+            return "You already have a general. More can be recruited later.";
+
+        if (string.IsNullOrWhiteSpace(generalName))
+            return "Provide a name: recruit general [name]";
+
+        if (generalName.Length > 24)
+            return "Name too long (max 24 characters).";
+
+        var entityId = $"General {generalName}";
+        if (_state.Entities.Get(entityId) != null)
+            return $"A general named '{generalName}' already exists.";
+
+        var general = new General(entityId, king.FactionId, king.Location);
+        _state.Entities.Register(general);
+        await LogEntityRegisteredAsync(general);
+
+        return $"*{entityId}* has joined your cause at {king.Location.Name}.";
+    }
+
     private async Task SeedInitialStateAsync()
     {
-        var berlin = _state.Map.GetRegion("Berlin")!;
-        var king    = new King("KingFrederick", "Prussia", berlin, slackUserId: "PLACEHOLDER");
-        var general = new General("GeneralL", "Prussia", berlin);
+        var start = _state.Map.GetRegion("Cenél nEógain Lár")!;
+        var king  = new King("KingFrederick", "Uí Néill", start, slackUserId: "PLACEHOLDER");
 
         _state.Entities.Register(king);
-        _state.Entities.Register(general);
-
         await LogEntityRegisteredAsync(king);
-        await LogEntityRegisteredAsync(general);
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────
