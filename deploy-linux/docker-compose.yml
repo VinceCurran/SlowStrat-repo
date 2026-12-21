@@ -1,0 +1,26 @@
+# Postgres for SlowStrat, bound to localhost only.
+# Started by slowstrat-db.service; can also be run by hand:
+#   docker compose --env-file /etc/slowstrat/slowstrat.env up -d --wait
+name: slowstrat
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: slowstrat-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: slowstrat
+      POSTGRES_USER: slowstrat
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in /etc/slowstrat/slowstrat.env}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - slowstrat-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U slowstrat -d slowstrat"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  slowstrat-pgdata:

@@ -1,0 +1,32 @@
+[Unit]
+Description=SlowStrat Slack strategy game
+Requires=slowstrat-db.service
+After=slowstrat-db.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+User=slowstrat
+Group=slowstrat
+WorkingDirectory=/opt/slowstrat/app
+EnvironmentFile=/etc/slowstrat/slowstrat.env
+Environment=DOTNET_ENVIRONMENT=Production
+ExecStart=/opt/slowstrat/app/SlackStrategyGame
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=30
+
+# Hardening
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

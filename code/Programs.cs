@@ -7,6 +7,8 @@ using SlackStrategyGame.SlackBot;
 using SlackStrategyGame.SlackBot.Commands;
 
 var builder = Host.CreateDefaultBuilder(args)
+    // No-op unless running under systemd; then enables Type=notify and journald-friendly logs.
+    .UseSystemd()
     .ConfigureServices((context, services) =>
     {
         var multiplier = context.Configuration.GetValue<double>("TimeMultiplier", 1.0);
@@ -34,7 +36,7 @@ var builder = Host.CreateDefaultBuilder(args)
         if (storeType == "Postgres")
         {
             var connectionString = context.Configuration.GetConnectionString("GameEvents");
-            services.AddDbContextFactory<GameEventsDbContext>(opts => opts.UseNpgsql(connectionString));
+            services.AddDbContextFactory<GameEventsDbContext>(opts => opts.UseNpgsql(connectionString, npgsql => npgsql.EnableRetryOnFailure()));
             services.AddSingleton<IEventStore, PostgresEventStore>();
         }
         else

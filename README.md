@@ -334,7 +334,7 @@ deploy/
 
 ## Infrastructure
 
-Two deployment options are provided, both using k3s with Postgres:
+Three deployment options are provided: two cloud setups using k3s with Postgres, and a local Linux daemon:
 
 ### OCI Free Tier (infra-oci/)
 
@@ -369,6 +369,16 @@ terraform apply
 ```
 
 See [infra-aws/README.md](infra-aws/README.md) for detailed AWS setup and cost estimates.
+
+### Local Linux daemon (deploy-linux/)
+
+Runs the bot as a systemd service on any Linux host, with Postgres in a local Docker container. No cloud account needed.
+
+```bash
+sudo ./deploy-linux/install.sh
+```
+
+See [deploy-linux/README.md](deploy-linux/README.md).
 
 ### Deploy Comparison
 
