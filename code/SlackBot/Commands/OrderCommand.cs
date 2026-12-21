@@ -9,7 +9,7 @@ public class OrderCommand : ICommand
 
     public OrderCommand(GameEngine game) => _game = game;
 
-    public string Help => "order [recipient] to [message]  — send an order by messenger to one of your generals\n  e.g. order General Alex to move to Clann Cholmáin\n  (a tuath's name means its central tricha cét; accents are optional)";
+    public string Help => "order [recipient] to [message]  — send an order by messenger to one of your generals\n  e.g. order General Alex to move to Clann Cholmáin\n  (a tuath's name means its central tricha cét; accents are optional)\n  order General Alex to report  — have them write back with where they are and who they see";
 
     public bool Matches(string text) =>
         text.StartsWith("order ", System.StringComparison.OrdinalIgnoreCase) ||

@@ -33,7 +33,9 @@ Each player plays in a **private direct message with the bot**. Nobody else can 
 join Aodh                                   claim a free kingdom and become King Aodh
 recruit general Conall                      raise a general at your seat
 order General Conall to move to Uí Maine    send your general an order by messenger
-show map                                    who holds what, and where your people are
+order General Conall to report              have a general write back with where they are and who they see
+show map                                    who holds what, and where your people were last reported
+show enemies                                rival units your people have seen, where and how long ago
 show tc Ui Maine Thoir                      one place and every road out of it, with travel days
 show route to Clann Cholmain                fastest way there from your seat, leg by leg
 show rulers                                 who else is playing, and where their seat is
@@ -46,6 +48,17 @@ Place names ignore accents and case, and can be shortened as long as only one pl
 The map itself lives in [`code/Maps/ireland.json`](code/Maps/ireland.json); see [`code/Maps/README.md`](code/Maps/README.md) to change it or make another.
 
 `join` gives you an unruled tuath, preferring a province where nobody else has their seat. You can only order your own generals. A letter is delivered to the other ruler's DM when the messenger arrives, with a hint for how to reply.
+
+### What you know, and when
+
+You never see where units really are, not even your own. Everything the bot shows you is the last word that reached your seat, with its age in game-days.
+
+- Marches go one tricha cét at a time, so units can meet on the road.
+- A general writes home when they get an order to march, finish a march, or are told to `report`, and whenever they meet a rival. They also report rivals who arrive at or leave the place they're in. Each report lists everyone they can see and travels by messenger, so it's already old when you read it.
+- Rivals see you too, and write home to their own ruler.
+- Rulers see for themselves, at once, whoever comes to their own seat.
+- Orders ride to where a general last reported from. If they have moved on, the messenger follows, which takes longer than the estimate you were given.
+- Who rules which land, and where each ruler has their seat, is public.
 
 ### Slack app settings this needs
 
@@ -82,7 +95,7 @@ GameLoopService          (ticks every second, fires due events)
     ├── MessengerArrivesEvent → recipient's Triggers fire
     │       └── MoveOrderTrigger → schedules army march + spawns ack messenger
     │
-    └── EntityArrivesEvent → entity location updated + king notified via Slack DM
+    └── EntityArrivesEvent → entity location updated, next leg scheduled, reports sent by messenger
 ```
 
 ### Core model
@@ -101,13 +114,16 @@ GameLoopService          (ticks every second, fires due events)
 | Event | Meaning |
 |---|---|
 | `MessengerArrivesEvent` | A messenger reaches their recipient and delivers the message. |
-| `EntityArrivesEvent` | A general or army completes a march and arrives at a region. |
+| `EntityArrivesEvent` | A general or army completes one leg of a march and arrives at a region. |
 
 **Triggers** — each entity holds a list of `ITrigger`. When an event fires for an entity, all matching triggers run and may schedule new events or spawn new messengers.
 
 | Trigger | Fires when | Does |
 |---|---|---|
-| `MoveOrderTrigger` | General receives a "move to X" message | Schedules march + dispatches ack messenger back to sender |
+| `MoveOrderTrigger` | General receives a "move to X" message | Starts or redirects the march + sends a report to the king |
+| `ReportOrderTrigger` | General receives a "report" message | Sends a report to the king |
+
+**Intelligence** — `GameState.Intel` holds what each ruler knows: the latest `Sighting` of each unit. A `Message` can carry a `Report` (a list of sightings), which is added to the king's knowledge when the messenger arrives. Anything shown to a player must be read from `Intel`, never from `Entities`.
 
 **Map** — a graph of `Region` nodes with weighted edges (travel time in game-days). `Map.ShortestTravelTime` uses Dijkstra to find the fastest route between any two regions.
 
@@ -150,7 +166,8 @@ Or via environment variable in Kubernetes:
 |---|---|---|
 | `EntityRegistered` | Entity added to the game (king, general, messenger) | Re-creates entity in registry |
 | `MessengerArrived` | Messenger delivered their message | Updates messenger's location |
-| `EntityArrived` | General/army completed a march | Updates entity's location |
+| `EntityArrived` | General/army completed a leg of a march | Updates entity's location |
+| `IntelGained` | A report reached a king, or they saw something themselves | Updates what that king knows |
 | `MessengerKilled` | Messenger intercepted | Marks messenger as dead |
 
 **Startup replay sequence:**
@@ -197,7 +214,7 @@ The game runs as a single .NET process with two concurrent background services:
 │      if EntityArrivesEvent:                                 │
 │        update entity.Location to destination                │
 │        call entity.HandleEvent()  → triggers fire           │
-│        find king of same faction → Slack DM the player      │
+│        send reports home by messenger                       │
 └─────────────────────────────────────────────────────────────┘
 
 ┌─────────────────────────────────────────────────────────────┐
@@ -312,6 +329,10 @@ code/
     Entity.cs                  Abstract base for all map entities
     King.cs / General.cs / Army.cs / Messenger.cs
     Message.cs                 Content carried by a Messenger
+    Intelligence.cs            What each ruler knows (sightings)
+    FieldReport.cs             What units see and how they write home
+    Courier.cs                 Sends messengers
+    March.cs                   Leg-by-leg marches
     ITrigger.cs                Trigger interface
     MoveOrderTrigger.cs        General responds to move orders
     GameEvent.cs               Event types (MessengerArrives, EntityArrives)

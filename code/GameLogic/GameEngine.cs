@@ -55,13 +55,24 @@ public class GameEngine
             ReplayFiredEvent(stored);
 
         var pending = await _eventStore.LoadPendingEventsAsync();
+        var restored = new List<GameEvent>();
         foreach (var p in pending)
         {
             var gameEvent = GameEventSerializer.Deserialize(p.EventType, p.Payload);
             _state.Scheduler.Schedule(gameEvent);
+            restored.Add(gameEvent);
         }
         // These came from the pending store, so they're already persisted.
         _state.Scheduler.UnpersistedEvents();
+
+        foreach (var leg in restored.OfType<EntityArrivesEvent>())
+        {
+            if (_state.Entities.Get(leg.TargetEntityId) is not { } unit) continue;
+            // Older games could have two marches pending for one unit; only one can be real.
+            if (unit.March != null) _state.Scheduler.Cancel(unit.March);
+            unit.March = leg;
+        }
+        await PersistChangesAsync();
     }
 
     // ── Player commands ──────────────────────────────────────────────────────
@@ -99,6 +110,7 @@ public class GameEngine
             _state.Entities.Register(king);
             ClaimHomeland(king);
             await LogEntityRegisteredAsync(king);
+            await AnnounceArrivalAsync(king);
 
             return $"You are now *{kingId}* of *{homeland.Name}* in {homeland.Province.Name}, seated at {seat.Name}.\n" +
                    "Everything you send me here is private. Other rulers only hear from you through messengers.\n" +
@@ -116,12 +128,15 @@ public class GameEngine
             var king = FindKingForUser(slackUserId);
             if (king == null) return NotJoined;
 
-            var recipient = FindEntity(recipientName);
-            if (recipient == null || recipient is Messenger) return $"Unknown recipient '{recipientName}'.";
-            if (recipient is King)
-                return "Rulers don't take orders. Use *send [ruler]: [message]* to send them a messenger.";
-            if (recipient.FactionId != king.FactionId)
-                return $"{recipient.Id} does not serve you.";
+            // Only the king's own people are looked up, so a rival's units aren't given away.
+            var recipient = FindUnitOf(king, recipientName);
+            if (recipient == null)
+                return FindKing(recipientName) != null
+                    ? "Rulers don't take orders. Use *send [ruler]: [message]* to send them a messenger."
+                    : $"Nobody called '{recipientName}' serves you.";
+
+            // The king can only go by the last report, so every estimate here does too.
+            var believedAt = LastKnownRegion(king, recipient);
 
             // Check a march order now, so a misspelt place fails here rather than silently in the field,
             // and write the place's full name into the order.
@@ -132,17 +147,18 @@ public class GameEngine
                 var lookup = _state.Map.ResolveRegion(place);
                 if (lookup.Region == null) return Map.DescribeFailure(place, lookup);
 
-                var route = _state.Map.ShortestPath(recipient.Location, lookup.Region);
-                if (route == null) return $"There's no way from {recipient.Location.Name} to {lookup.Region.Name}.";
+                var route = _state.Map.ShortestPath(believedAt, lookup.Region);
+                if (route == null) return $"There's no way from {believedAt.Name} to {lookup.Region.Name}.";
 
                 content = MoveOrderTrigger.Prefix + lookup.Region.Name;
                 marchNote = route.Days == 0
-                    ? $" {recipient.Id} is already at {lookup.Region.Name}."
-                    : $" From {recipient.Location.Name}, the march to {lookup.Region.Name} takes about {route.Days:F1} game-days.";
+                    ? $" {recipient.Id} was already at {lookup.Region.Name} by the last report."
+                    : $" From there, the march to {lookup.Region.Name} takes about {route.Days:F1} game-days.";
             }
 
-            var days = await SendMessengerAsync(king, recipient, content);
-            return $"Order dispatched. Messenger reaches {recipient.Id} in {days:F1} game-days.{marchNote}";
+            var days = await SendMessengerAsync(king, recipient, believedAt, content);
+            return $"Order dispatched. The messenger should reach {believedAt.Name}, where {recipient.Id} was last reported, " +
+                   $"in {days:F1} game-days, and will follow if {recipient.Id} has moved on.{marchNote}";
         }
         finally { _gate.Release(); }
     }
@@ -164,7 +180,7 @@ public class GameEngine
                 return $"No ruler called '{recipientName}'. Type *show rulers* to see who is playing.";
             if (recipient == king) return "You can't send a messenger to yourself.";
 
-            var days = await SendMessengerAsync(king, recipient, content);
+            var days = await SendMessengerAsync(king, recipient, recipient.Location, content);
             return $"Your messenger rides for {recipient.Id} of {recipient.FactionId}, and should arrive in {days:F1} game-days.";
         }
         finally { _gate.Release(); }
@@ -172,31 +188,25 @@ public class GameEngine
 
     private const string NotJoined = "You don't rule a kingdom yet. Type *join [name]* to claim one.";
 
-    private async Task<double> SendMessengerAsync(King king, Entity recipient, string content)
+    private async Task<double> SendMessengerAsync(King king, Entity recipient, Region believedAt, string content)
     {
-        var travelDays = _state.Map.ShortestTravelTime(king.Location, recipient.Location) ?? 1.0;
-        var message = new Message(king.Id, recipient.Id, content, _state.Clock.Now);
-        var messenger = new Messenger(
-            Guid.NewGuid().ToString(), king.FactionId, king.Location, message, recipient.Id);
-
-        _state.Entities.Register(messenger);
-        await LogEntityRegisteredAsync(messenger);
-
-        var arriveEvent = new MessengerArrivesEvent(
-            recipient.Id, messenger.Id, message, _state.Clock.After(travelDays));
-
-        _state.Scheduler.Schedule(arriveEvent);
-        await PersistNewlyScheduledEventsAsync();
-        return travelDays;
+        var days = Courier.Send(_state, king, recipient, believedAt, content);
+        await PersistChangesAsync();
+        return days;
     }
 
-    // Exact id first ("General Aodh", "King Niall"), then the bare name ("Aodh").
-    private Entity? FindEntity(string name)
+    private Region LastKnownRegion(King king, Entity unit) =>
+        _state.Intel.LastKnown(king.FactionId, unit.Id) is { } s && _state.Map.GetRegion(s.RegionName) is { } region
+            ? region
+            : king.Location;
+
+    // Exact id first ("General Aodh"), then the bare name ("Aodh").
+    private Entity? FindUnitOf(King king, string name)
     {
         name = name.Trim();
-        var all = _state.Entities.All().Where(e => e is not Messenger).ToList();
-        return all.FirstOrDefault(e => e.Id.Equals(name, StringComparison.OrdinalIgnoreCase))
-            ?? all.FirstOrDefault(e => e.Id.Split(' ', 2) is [_, var bare] && bare.Equals(name, StringComparison.OrdinalIgnoreCase));
+        var units = _state.Entities.All().Where(e => e is not Messenger and not King && e.FactionId == king.FactionId).ToList();
+        return units.FirstOrDefault(e => e.Id.Equals(name, StringComparison.OrdinalIgnoreCase))
+            ?? units.FirstOrDefault(e => e.Id.Split(' ', 2) is [_, var bare] && bare.Equals(name, StringComparison.OrdinalIgnoreCase));
     }
 
     private King? FindKing(string name)
@@ -241,9 +251,19 @@ public class GameEngine
         await _gate.WaitAsync();
         try
         {
-            foreach (var gameEvent in _state.Scheduler.GetDueEvents(_state.Clock.Now).ToList())
+            // Read lazily: handling one event may schedule another that is already due, and after
+            // downtime they have to play out in time order.
+            foreach (var gameEvent in _state.Scheduler.GetDueEvents(_state.Clock.RealNow))
                 await ProcessEventAsync(gameEvent);
         }
+        finally { _gate.Release(); }
+    }
+
+    // Commands that only look at the game use this, so they never read it halfway through a change.
+    public async Task<T> ReadAsync<T>(Func<T> read)
+    {
+        await _gate.WaitAsync();
+        try { return read(); }
         finally { _gate.Release(); }
     }
 
@@ -251,15 +271,20 @@ public class GameEngine
     {
         await _eventStore.RemovePendingAsync(gameEvent.Id);
 
-        switch (gameEvent)
+        _state.Clock.EnterEvent(gameEvent.ScheduledTime);
+        try
         {
-            case MessengerArrivesEvent e:
-                await HandleMessengerArrivesAsync(e);
-                break;
-            case EntityArrivesEvent e:
-                await HandleEntityArrivesAsync(e);
-                break;
+            switch (gameEvent)
+            {
+                case MessengerArrivesEvent e:
+                    await HandleMessengerArrivesAsync(e);
+                    break;
+                case EntityArrivesEvent e:
+                    await HandleEntityArrivesAsync(e);
+                    break;
+            }
         }
+        finally { _state.Clock.LeaveEvent(); }
     }
 
     private async Task HandleMessengerArrivesAsync(MessengerArrivesEvent e)
@@ -270,51 +295,124 @@ public class GameEngine
         var recipient = _state.Entities.Get(e.TargetEntityId);
         if (recipient == null) return;
 
-        messenger.Location = recipient.Location;
-
-        await _eventStore.AppendFiredAsync(new PersistedEvent
+        // Not where they were said to be: ask around and ride after them.
+        if (e.RegionName != null && _state.Map.GetRegion(e.RegionName) is { } reached && reached != recipient.Location)
         {
-            OccurredAt = _state.Clock.Now,
-            EventType = "MessengerArrived",
-            Payload = JsonSerializer.Serialize(new { e.MessengerId, RecipientId = e.TargetEntityId })
-        });
+            messenger.Location = reached;
+            var days = _state.Map.ShortestTravelTime(reached, recipient.Location) ?? 1.0;
+            _state.Scheduler.Schedule(new MessengerArrivesEvent(
+                recipient.Id, messenger.Id, e.Message, _state.Clock.After(days), regionName: recipient.Location.Name));
+            await PersistChangesAsync();
+            return;
+        }
+
+        messenger.Location = recipient.Location;
+        await LogAsync("MessengerArrived", new { e.MessengerId, RecipientId = e.TargetEntityId });
 
         // Fire triggers — triggers may schedule new events via state.Scheduler
         // We intercept scheduler additions to also persist them
+        var wasStanding = recipient.March == null;
         recipient.HandleEvent(e, _state);
-        await PersistNewlyScheduledEventsAsync();
+        await PersistChangesAsync();
+
+        if (wasStanding && recipient.March != null)
+            await WitnessAsync(recipient, "has set out from");
 
         if (recipient is King king)
         {
+            if (e.Message.Report != null)
+                await LearnAsync(king.FactionId, e.Message.Report);
+
             var sender = _state.Entities.Get(e.Message.SenderId);
             var from = sender is King sk ? $"{sk.Id} of {sk.FactionId}" : e.Message.SenderId;
+            var age = _state.Clock.DaysBetween(e.Message.SentAt, _state.Clock.Now);
+            var sent = age >= 0.05 ? $", sent {age:0.#} game-days ago" : "";
             var replyHint = sender is King ? $"\n_Reply with: send {sender.Id}: [your message]_" : "";
-            await NotifyAsync(king, $":scroll: A messenger arrives from *{from}*:\n>{e.Message.Content}{replyHint}");
+            await NotifyAsync(king, $":scroll: A messenger arrives from *{from}*{sent}:\n>{e.Message.Content.Replace("\n", "\n>")}{replyHint}");
         }
     }
 
     private async Task HandleEntityArrivesAsync(EntityArrivesEvent e)
     {
-        var entity = _state.Entities.Get(e.TargetEntityId);
-        var destination = _state.Map.GetRegion(e.DestinationRegionName);
-        if (entity == null || destination == null) return;
+        var unit = _state.Entities.Get(e.TargetEntityId);
+        var region = _state.Map.GetRegion(e.DestinationRegionName);
+        if (unit == null || region == null) return;
 
-        entity.Location = destination;
+        unit.Location = region;
+        unit.March = null;
+        await LogAsync("EntityArrived", new { EntityId = unit.Id, e.DestinationRegionName, SeenAt = _state.Clock.Now });
 
-        await _eventStore.AppendFiredAsync(new PersistedEvent
+        if (!e.IsLastLeg && _state.Map.GetRegion(e.FinalDestinationName!) is { } final)
+            March.ScheduleNextLeg(_state, unit, final);
+
+        unit.HandleEvent(e, _state);
+
+        // The king hears nothing until a messenger gets home. Units write when they finish a march,
+        // when they run into a rival, and when they pass the king's own seat.
+        var company = FieldReport.Company(_state, unit);
+        if (unit.March == null)
+            FieldReport.Send(_state, unit, $"I have arrived at {region.Name}. {LandNote(unit, region)}");
+        else if (company.Any(o => o.FactionId != unit.FactionId || o is King))
+            FieldReport.Send(_state, unit, $"I am passing through {region.Name} on the way to {unit.March.FinalDestinationName}.");
+        await PersistChangesAsync();
+
+        await WitnessAsync(unit, unit.March == null ? "has arrived at" : "is passing through");
+    }
+
+    private string LandNote(Entity unit, Region region) =>
+        region.OwnedByFactionId is not { } owner ? "Nobody rules this land."
+        : owner == unit.FactionId ? "This land is yours."
+        : $"This land belongs to {_state.KingOf(owner)?.Id ?? owner}.";
+
+    // ── Intelligence ─────────────────────────────────────────────────────────
+
+    // Rivals in the same place notice a unit coming or going. Each faction there sends word once:
+    // a ruler on the spot sees it with their own eyes, otherwise one of their units writes home.
+    private async Task WitnessAsync(Entity subject, string did)
+    {
+        var observers = FieldReport.Company(_state, subject)
+            .Where(o => o.FactionId != subject.FactionId)
+            .GroupBy(o => o.FactionId)
+            .Select(g => g.First()); // kings sort first, then generals, then armies
+
+        foreach (var observer in observers)
         {
-            OccurredAt = _state.Clock.Now,
-            EventType = "EntityArrived",
-            Payload = JsonSerializer.Serialize(new { EntityId = e.TargetEntityId, e.DestinationRegionName })
-        });
+            var news = $"{FieldReport.Describe(subject)} {did} {subject.Location.Name}.";
+            if (observer is King king)
+            {
+                await LearnAsync(king.FactionId, [FieldReport.See(_state, subject, king)]);
+                await NotifyAsync(king, $":eyes: From your seat you see that {news}");
+            }
+            else FieldReport.Send(_state, observer, news, about: subject);
+        }
+        await PersistChangesAsync();
+    }
 
-        entity.HandleEvent(e, _state);
-        await PersistNewlyScheduledEventsAsync();
+    // Someone new appears on the map: they are noticed, and a new king takes in who is already there.
+    private async Task AnnounceArrivalAsync(Entity newcomer)
+    {
+        await WitnessAsync(newcomer, "has appeared at");
+        if (newcomer is not King king) return;
 
-        var king = _state.Entities.AllOf<King>()
-            .FirstOrDefault(k => k.FactionId == entity.FactionId);
-        if (king != null)
-            await NotifyAsync(king, $"{entity.Id} has arrived at {destination.Name}.");
+        var strangers = FieldReport.Company(_state, king);
+        if (strangers.Count == 0) return;
+        await LearnAsync(king.FactionId, strangers.Select(s => FieldReport.See(_state, s, king)).ToList());
+        await NotifyAsync(king, $":eyes: From your seat you see {string.Join("; ", strangers.Select(FieldReport.Describe))}.");
+    }
+
+    // Adds to what a ruler knows, and logs it so it survives a restart.
+    private async Task LearnAsync(string factionId, IReadOnlyList<Sighting> sightings)
+    {
+        _state.Intel.Record(factionId, sightings);
+        await LogAsync("IntelGained", new IntelGainedPayload(factionId, sightings));
+    }
+
+    // Rulers know where their people are when they enter service, since that happens in person.
+    private void RecordFirstPosition(Entity entity, DateTime when)
+    {
+        if (entity is Messenger) return;
+        _state.Intel.Record(entity.FactionId, [new Sighting(entity.Id, entity.Type, entity.FactionId,
+            entity.Location.Name, when, Size: entity is Army a ? a.Size : 0)]);
     }
 
     // Notifications go only to the king's own private DM, never to a channel.
@@ -324,13 +422,26 @@ public class GameEngine
         await _notifier.NotifyAsync(king.SlackUserId, message);
     }
 
-    // After triggers run they may have added events to the scheduler.
-    // Snapshot and persist anything not yet in the pending store.
-    private async Task PersistNewlyScheduledEventsAsync()
+    // Handling an event can spawn messengers and schedule or cancel events in memory.
+    // Write all of that to the store.
+    private async Task PersistChangesAsync()
     {
+        foreach (var entity in _state.Entities.TakeSpawned())
+            await LogEntityRegisteredAsync(entity);
         foreach (var pending in _state.Scheduler.UnpersistedEvents())
             await _eventStore.SavePendingAsync(ToPendingEvent(pending));
+        foreach (var cancelled in _state.Scheduler.CancelledEvents())
+            await _eventStore.RemovePendingAsync(cancelled.Id);
     }
+
+    // The log is ordered by OccurredAt, so it uses the real time of writing, not the event's time.
+    private Task LogAsync(string eventType, object payload) =>
+        _eventStore.AppendFiredAsync(new PersistedEvent
+        {
+            OccurredAt = _state.Clock.RealNow,
+            EventType = eventType,
+            Payload = JsonSerializer.Serialize(payload)
+        });
 
     // ── Replay ───────────────────────────────────────────────────────────────
 
@@ -354,6 +465,7 @@ public class GameEngine
                     _ => throw new InvalidOperationException($"Unknown entity type: {r.EntityType}")
                 };
                 _state.Entities.Register(entity);
+                RecordFirstPosition(entity, stored.OccurredAt);
                 if (entity is King replayedKing) ClaimHomeland(replayedKing);
                 break;
             }
@@ -372,7 +484,17 @@ public class GameEngine
                 var entity = _state.Entities.Get(r.EntityId);
                 var dest   = _state.Map.GetRegion(r.DestinationRegionName);
                 if (entity != null && dest != null)
+                {
                     entity.Location = dest;
+                    // Before reports travelled by messenger, the king was told of arrivals at once.
+                    if (r.SeenAt == null) RecordFirstPosition(entity, stored.OccurredAt);
+                }
+                break;
+            }
+            case "IntelGained":
+            {
+                var r = JsonSerializer.Deserialize<IntelGainedPayload>(stored.Payload, JsonOptions)!;
+                _state.Intel.Record(r.FactionId, r.Sightings);
                 break;
             }
             case "MessengerKilled":
@@ -414,6 +536,7 @@ public class GameEngine
         var general = new General(entityId, king.FactionId, king.Location);
         _state.Entities.Register(general);
         await LogEntityRegisteredAsync(general);
+        await AnnounceArrivalAsync(general);
 
         return $"*{entityId}* has joined your cause at {king.Location.Name}.";
     }
@@ -446,10 +569,11 @@ public class GameEngine
 
         await _eventStore.AppendFiredAsync(new PersistedEvent
         {
-            OccurredAt = _state.Clock.Now,
+            OccurredAt = _state.Clock.RealNow,
             EventType = "EntityRegistered",
             Payload = payload
         });
+        RecordFirstPosition(entity, _state.Clock.Now);
     }
 
     private static PendingEvent ToPendingEvent(GameEvent e) => new()
@@ -470,6 +594,7 @@ public class GameEngine
         DateTime? MessageSentAt = null, string? DestinationEntityId = null);
 
     private record MessengerArrivedPayload(string MessengerId, string RecipientId);
-    private record EntityArrivedPayload(string EntityId, string DestinationRegionName);
+    private record EntityArrivedPayload(string EntityId, string DestinationRegionName, DateTime? SeenAt = null);
+    private record IntelGainedPayload(string FactionId, IReadOnlyList<Sighting> Sightings);
     private record MessengerKilledPayload(string MessengerId);
 }

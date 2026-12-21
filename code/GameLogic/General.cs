@@ -6,5 +6,6 @@ public class General : Entity
         : base(id, EntityType.General, factionId, location)
     {
         Triggers.Add(new MoveOrderTrigger());
+        Triggers.Add(new ReportOrderTrigger());
     }
 }
