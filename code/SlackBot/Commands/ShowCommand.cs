@@ -18,7 +18,8 @@ public class ShowCommand : ICommand
         "show general [name]         — full detail on a specific general\n" +
         "show armies                 — list your armies\n" +
         "show army [name]            — full detail on a specific army\n" +
-        "show status                 — summary of your kingdom";
+        "show status                 — summary of your kingdom\n" +
+        "show rulers                 — every ruler in the game and their seat";
 
     public bool Matches(string text) =>
         text.StartsWith("show", System.StringComparison.OrdinalIgnoreCase);
@@ -50,6 +51,10 @@ public class ShowCommand : ICommand
         if (sub.StartsWith("army ", System.StringComparison.OrdinalIgnoreCase))
             return Task.FromResult(ShowArmy(userId, sub.Substring("army ".Length).Trim()));
 
+        if (sub.Equals("rulers", System.StringComparison.OrdinalIgnoreCase) ||
+            sub.Equals("kings", System.StringComparison.OrdinalIgnoreCase))
+            return Task.FromResult(ShowRulers(userId));
+
         if (sub.Equals("status", System.StringComparison.OrdinalIgnoreCase))
             return Task.FromResult(ShowStatus(userId));
 
@@ -62,7 +67,8 @@ public class ShowCommand : ICommand
             "• show general [name]\n" +
             "• show armies\n" +
             "• show army [name]\n" +
-            "• show status");
+            "• show status\n" +
+            "• show rulers");
     }
 
     private string ShowRegion(string name)
@@ -85,7 +91,7 @@ public class ShowCommand : ICommand
     private string ShowGenerals(string userId)
     {
         var king = GetKing(userId);
-        if (king == null) return "No kingdom found for your account.";
+        if (king == null) return "You don't rule a kingdom yet. Type *join [name]* to claim one.";
 
         var generals = _state.Entities.AllOf<General>()
             .Where(g => g.FactionId == king.FactionId)
@@ -99,7 +105,7 @@ public class ShowCommand : ICommand
     private string ShowGeneral(string userId, string name)
     {
         var king = GetKing(userId);
-        if (king == null) return "No kingdom found for your account.";
+        if (king == null) return "You don't rule a kingdom yet. Type *join [name]* to claim one.";
 
         var general = _state.Entities.AllOf<General>()
             .Where(g => g.FactionId == king.FactionId)
@@ -115,7 +121,7 @@ public class ShowCommand : ICommand
     private string ShowArmies(string userId)
     {
         var king = GetKing(userId);
-        if (king == null) return "No kingdom found for your account.";
+        if (king == null) return "You don't rule a kingdom yet. Type *join [name]* to claim one.";
 
         var armies = _state.Entities.AllOf<Army>()
             .Where(a => a.FactionId == king.FactionId)
@@ -129,7 +135,7 @@ public class ShowCommand : ICommand
     private string ShowArmy(string userId, string name)
     {
         var king = GetKing(userId);
-        if (king == null) return "No kingdom found for your account.";
+        if (king == null) return "You don't rule a kingdom yet. Type *join [name]* to claim one.";
 
         var army = _state.Entities.AllOf<Army>()
             .Where(a => a.FactionId == king.FactionId)
@@ -143,10 +149,23 @@ public class ShowCommand : ICommand
                $"Faction:  {army.FactionId}";
     }
 
+    // Public knowledge: who rules where. Nothing about armies or generals.
+    private string ShowRulers(string userId)
+    {
+        var kings = _state.Entities.AllOf<King>()
+            .Where(k => k.SlackUserId != GameEngine.NoPlayer)
+            .OrderBy(k => k.Id)
+            .ToList();
+        if (kings.Count == 0) return "Nobody has claimed a kingdom yet. Type *join [name]* to be the first.";
+
+        return "*Rulers of Ireland:*\n" + string.Join("\n", kings.Select(k =>
+            $"• {k.Id} of {k.FactionId} — seat at {k.Location.Name}" + (k.SlackUserId == userId ? " (you)" : "")));
+    }
+
     private string ShowStatus(string userId)
     {
         var king = GetKing(userId);
-        if (king == null) return "No kingdom found for your account.";
+        if (king == null) return "You don't rule a kingdom yet. Type *join [name]* to claim one.";
 
         var generals = _state.Entities.AllOf<General>().Count(g => g.FactionId == king.FactionId);
         var armies   = _state.Entities.AllOf<Army>().Count(a => a.FactionId == king.FactionId);

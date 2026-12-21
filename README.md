@@ -27,15 +27,28 @@ Time runs in real time with a configurable multiplier (e.g. `1440` = 1 game-day 
 
 ## How to play
 
-Send a Slack message in the bot's channel:
+Each player plays in a **private direct message with the bot**. Nobody else can see your orders, your generals or the letters you receive. The bot ignores commands typed in shared channels (it tells you privately to DM it instead), and the only way players can talk to each other in the game is by sending messengers, who take game-days to ride across the map.
 
 ```
-/order GeneralL move to Prague
+join Aodh                                   claim a free kingdom and become King Aodh
+recruit general Conall                      raise a general at your seat
+order General Conall to move to Meath Lár   send your general an order by messenger
+show rulers                                 who else is playing, and where their seat is
+send King Niall: Shall we march together?   send a letter to another ruler by messenger
+help                                        every command
 ```
 
-Format: `/order [recipientId] [message content]`
+`join` gives you an unruled tuath, preferring a province where nobody else has their seat. You can only order your own generals. A letter is delivered to the other ruler's DM when the messenger arrives, with a hint for how to reply.
 
-The bot will confirm the messenger has been dispatched and how long until they arrive. You'll receive further Slack DMs as events unfold.
+### Slack app settings this needs
+
+In the Slack app config (api.slack.com/apps):
+
+- **App Home → Show Tabs → Messages Tab**: on, and tick *Allow users to send Slash commands and messages from the messages tab*.
+- **OAuth & Permissions → Bot Token Scopes**: `chat:write` and `im:history`. Remove `channels:history` / `groups:history` if you added them; the bot doesn't need to read channels.
+- **Event Subscriptions → Subscribe to bot events**: `message.im`.
+
+Reinstall the app to the workspace after changing scopes.
 
 ---
 

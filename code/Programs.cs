@@ -22,7 +22,9 @@ var builder = Host.CreateDefaultBuilder(args)
         services.AddSingleton<GameEngine>();
 
         // Commands — add new ICommand implementations here
+        services.AddSingleton<ICommand, JoinCommand>();
         services.AddSingleton<ICommand, OrderCommand>();
+        services.AddSingleton<ICommand, SendCommand>();
         services.AddSingleton<ICommand, RecruitCommand>();
         services.AddSingleton<ICommand, ShowCommand>();
         services.AddSingleton<HelpCommand>(); // not ICommand — wired via CommandDispatcher

@@ -61,10 +61,22 @@ file sealed class MessageEventHandler : IEventHandler<MessageEvent>
 
     public async Task Handle(MessageEvent slackEvent)
     {
-        if (slackEvent.BotId != null) return;
+        if (slackEvent.BotId != null || string.IsNullOrEmpty(slackEvent.User)) return;
         var text = slackEvent.Text ?? "";
         if (string.IsNullOrWhiteSpace(text)) return;
-        _logger.LogInformation("SlackBotService: received message from {User}: {Text}", slackEvent.User, text);
-        await _dispatcher.HandleAsync(slackEvent.User, text, slackEvent.Channel);
+
+        // The game is played only in each player's private DM with the bot. Players reach each
+        // other in-game by messenger, so the bot never acts on anything said in a shared channel.
+        var isDirectMessage = slackEvent.ChannelType == "im" || slackEvent.Channel?.StartsWith('D') == true;
+        if (!isDirectMessage)
+        {
+            if (_dispatcher.IsCommand(text))
+                await _dispatcher.RedirectToDmAsync(slackEvent.User, slackEvent.Channel!);
+            return;
+        }
+
+        // Don't log the text: orders and letters are private.
+        _logger.LogInformation("SlackBotService: received DM from {User}", slackEvent.User);
+        await _dispatcher.HandleAsync(slackEvent.User, text, slackEvent.Channel!);
     }
 }

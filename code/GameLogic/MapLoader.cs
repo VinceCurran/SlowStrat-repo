@@ -25,8 +25,6 @@ public static class MapLoader
         // 2×2 arrangement: CenélE=NW, Fernmag=NE, Airgialla=SW, TírEI=SE
         CB(cenE_e, fern_w, 1.5); CB(cenE_s, airg_n, 1.5);
         CB(fern_s, tei_n,  1.5); CB(airg_e, tei_w,  1.5);
-        // Seed Uí Néill ownership of all Tír Eoghain TCs
-        foreach (var tc in tirEoghain.AllTCs()) tc.OwnedByFactionId = "Uí Néill";
 
         // ── Ulaidh — 3 tuatha × 5 TC = 15 TC ────────────────────────────
         var (dalnar_l, dalnar_n, dalnar_s, dalnar_w, dalnar_e) = T5(map, ulaidh, "Dál nAraide",    TerrainType.Plain);
