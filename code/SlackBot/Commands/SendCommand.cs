@@ -15,6 +15,8 @@ public class SendCommand : ICommand
     public bool Matches(string text) =>
         text.StartsWith("send ", System.StringComparison.OrdinalIgnoreCase);
 
+    public bool Fits(string text) => text.IndexOf(':') > "send ".Length;
+
     public Task<string> ExecuteAsync(string userId, string text)
     {
         var rest = text["send ".Length..].Trim();

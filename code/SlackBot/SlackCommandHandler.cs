@@ -1,5 +1,3 @@
-using System.Collections.Generic;
-using System.Linq;
 using System.Threading.Tasks;
 using SlackNet;
 using SlackMessage = SlackNet.WebApi.Message;
@@ -8,22 +6,17 @@ namespace SlackStrategyGame.SlackBot;
 
 public class CommandDispatcher
 {
-    private readonly IEnumerable<ICommand> _commands;
+    private readonly PlayerMessages _messages;
     private readonly ISlackApiClient _slack;
 
-    public CommandDispatcher(IEnumerable<ICommand> commands, Commands.HelpCommand help)
+    public CommandDispatcher(PlayerMessages messages)
     {
         var token = System.Environment.GetEnvironmentVariable("SLACK_BOT_TOKEN");
         _slack = new SlackServiceBuilder().UseApiToken(token).GetApiClient();
-        help.SetCommands(commands);
-        _commands = commands.Append(help);
+        _messages = messages;
     }
 
-    public bool IsCommand(string text)
-    {
-        var normalized = text.TrimStart('/').Trim();
-        return _commands.Any(c => c.Matches(normalized));
-    }
+    public bool IsCommand(string text) => _messages.IsCommand(text);
 
     // Someone typed a command in a shared channel. Tell only them, and don't run it.
     public async Task RedirectToDmAsync(string userId, string channel)
@@ -38,21 +31,7 @@ public class CommandDispatcher
 
     public async Task HandleAsync(string userId, string text, string channel)
     {
-        var normalized = text.TrimStart('/').Trim();
-        var command = _commands.FirstOrDefault(c => c.Matches(normalized));
-
-        string reply;
-        if (command != null)
-        {
-            reply = await command.ExecuteAsync(userId, normalized);
-        }
-        else
-        {
-            var helpLines = _commands.Select(c => c.Help);
-            reply = "Unknown command. Type *help* for a full list, or try:\n" +
-                    string.Join("\n", helpLines.Select(h => "• " + h.Split('\n')[0]));
-        }
-
+        var reply = await _messages.AnswerAsync(userId, text);
         await _slack.Chat.PostMessage(new SlackMessage { Channel = channel, Text = reply });
     }
 }

@@ -510,7 +510,7 @@ public class IntrigueTests
     private sealed class ScriptedMind : IAgentMind
     {
         public readonly List<AgentBrief> Briefs = new();
-        public Task<AgentCounsel?> ConsiderAsync(AgentBrief brief)
+        public Task<AgentCounsel?> ConsiderAsync(AgentBrief brief, DateTime neededBy)
         {
             lock (Briefs) Briefs.Add(brief);
             return Task.FromResult<AgentCounsel?>(new AgentCounsel(2, 0, "The queen likes my verses."));

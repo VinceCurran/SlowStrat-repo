@@ -1,3 +1,4 @@
+using System;
 using System.Threading.Tasks;
 
 namespace SlackStrategyGame.GameLogic;
@@ -14,5 +15,6 @@ public record AgentCounsel(int Insight, int Discretion, string Voice);
 // can't answer in time (null).
 public interface IAgentMind
 {
-    Task<AgentCounsel?> ConsiderAsync(AgentBrief brief);
+    // neededBy is in real time. An answer after that is ignored.
+    Task<AgentCounsel?> ConsiderAsync(AgentBrief brief, DateTime neededBy);
 }

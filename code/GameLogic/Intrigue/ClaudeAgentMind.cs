@@ -1,8 +1,6 @@
 using System;
 using System.Text.Json;
 using System.Threading.Tasks;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Logging;
 
 namespace SlackStrategyGame.GameLogic;
 
@@ -46,14 +44,10 @@ public class ClaudeAgentMind : IAgentMind
 
     private readonly ClaudeJson _claude;
 
-    public ClaudeAgentMind(IConfiguration config, ILogger<ClaudeAgentMind> logger)
-    {
-        _claude = new ClaudeJson(config, logger);
-        logger.LogInformation("Agents' character sheets are read by {Model}", _claude.Model);
-    }
+    public ClaudeAgentMind(ClaudeJson claude) => _claude = claude;
 
-    public Task<AgentCounsel?> ConsiderAsync(AgentBrief brief) =>
-        _claude.AskAsync(brief.AgentId, Rules, Schema, Describe(brief), Read);
+    public Task<AgentCounsel?> ConsiderAsync(AgentBrief brief, DateTime neededBy) =>
+        _claude.AskAsync(brief.AgentId, Rules, Schema, Describe(brief), Read, neededBy);
 
     public static string Describe(AgentBrief b) =>
         $"""

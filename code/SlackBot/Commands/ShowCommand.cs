@@ -1,4 +1,5 @@
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using SlackStrategyGame.GameLogic;
 
@@ -6,6 +7,10 @@ namespace SlackStrategyGame.SlackBot.Commands;
 
 public class ShowCommand : ICommand
 {
+    private static readonly Regex Form = new(
+        @"^show\s+(?:(?:map|court|people|lords|generals|armies|agents|spies|envoys|filid|filis|diplomats|silver|treasury|money|rulers|kings|enemies|rivals|status)" +
+        @"|(?:province|region|tuath|tc|place|route|lord|general|army|agent|spy|fili|envoy|diplomat)(?:\s.+)?)$", RegexOptions.IgnoreCase);
+
     private readonly GameState _state;
     private readonly GameEngine _game;
 
@@ -38,6 +43,8 @@ public class ShowCommand : ICommand
 
     public bool Matches(string text) =>
         text.StartsWith("show", System.StringComparison.OrdinalIgnoreCase);
+
+    public bool Fits(string text) => Form.IsMatch(text.Trim());
 
     public Task<string> ExecuteAsync(string userId, string text) =>
         _game.ReadAsync(() => Show(userId, text));

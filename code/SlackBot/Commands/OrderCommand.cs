@@ -17,6 +17,9 @@ public class OrderCommand : ICommand
         text.StartsWith("order ", System.StringComparison.OrdinalIgnoreCase) ||
         text.StartsWith("/order ", System.StringComparison.OrdinalIgnoreCase);
 
+    public bool Fits(string text) =>
+        text.IndexOf(" to ", System.StringComparison.OrdinalIgnoreCase) > "order ".Length;
+
     public async Task<string> ExecuteAsync(string userId, string text)
     {
         var normalized = text.TrimStart('/').Trim();

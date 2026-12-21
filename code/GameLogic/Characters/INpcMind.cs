@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 
@@ -19,5 +20,6 @@ public record NpcCounsel(string Choice, string Letter, int Feeling);
 // a roll of the dice weighted by personality.
 public interface INpcMind
 {
-    Task<NpcCounsel?> DecideAsync(NpcBrief brief);
+    // neededBy is in real time. An answer after that is ignored.
+    Task<NpcCounsel?> DecideAsync(NpcBrief brief, DateTime neededBy);
 }

@@ -51,18 +51,18 @@ public class ClaudeNpcMind : INpcMind
     private readonly Queue<DateTime> _asked = new();
     private readonly ILogger<ClaudeNpcMind> _logger;
 
-    public ClaudeNpcMind(IConfiguration config, ILogger<ClaudeNpcMind> logger)
+    public ClaudeNpcMind(ClaudeJson claude, IConfiguration config, ILogger<ClaudeNpcMind> logger)
     {
         _logger = logger;
-        _claude = new ClaudeJson(config, logger);
+        _claude = claude;
         // Every character thinks once a game-day, so a fast clock could otherwise run up a large bill.
+        // Batched questions don't count: at that speed a character can't ask more than once an hour.
         _perHour = config.GetValue("NpcThoughtsPerHour", 60);
-        logger.LogInformation("Characters think with {Model}, at most {PerHour} times an hour", _claude.Model, _perHour);
+        logger.LogInformation("Characters think with {Model}, in batches when there is time and at most {PerHour} times an hour when there isn't", _claude.Model, _perHour);
     }
 
-    public async Task<NpcCounsel?> DecideAsync(NpcBrief brief) => WithinBudget()
-        ? await _claude.AskAsync(brief.Name, Rules, Schema, Describe(brief), Read)
-        : null;
+    public Task<NpcCounsel?> DecideAsync(NpcBrief brief, DateTime neededBy) =>
+        _claude.AskAsync(brief.Name, Rules, Schema, Describe(brief), Read, neededBy, WithinBudget);
 
     private bool WithinBudget()
     {

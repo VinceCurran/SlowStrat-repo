@@ -19,11 +19,14 @@ var builder = Host.CreateDefaultBuilder(args)
         services.AddSingleton(state);
         services.AddSingleton(clock);
         services.AddSingleton<IGameNotifier, SlackNotifier>();
-        // Optional: Claude reads the character sheets. Without a key the dice decide alone.
+        // Optional: Claude plays the characters and understands plain English. Without a key the dice
+        // decide alone, and players type commands.
         if (!string.IsNullOrWhiteSpace(System.Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY")))
         {
+            services.AddSingleton<ClaudeJson>();
             services.AddSingleton<IAgentMind, ClaudeAgentMind>();
             services.AddSingleton<INpcMind, ClaudeNpcMind>();
+            services.AddSingleton<IInterpreter, ClaudeInterpreter>();
         }
         services.AddSingleton<GameEngine>();
 
@@ -37,8 +40,9 @@ var builder = Host.CreateDefaultBuilder(args)
         services.AddSingleton<ICommand, DismissCommand>();
         services.AddSingleton<ICommand, ExpelCommand>();
         services.AddSingleton<ICommand, ShowCommand>();
-        services.AddSingleton<HelpCommand>(); // not ICommand — wired via CommandDispatcher
+        services.AddSingleton<HelpCommand>(); // not ICommand — wired via PlayerMessages
 
+        services.AddSingleton<PlayerMessages>();
         services.AddSingleton<CommandDispatcher>();
         services.AddSingleton<SlackBotService>();
         services.AddHostedService(p => p.GetRequiredService<SlackBotService>());
