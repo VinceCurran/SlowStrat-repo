@@ -43,10 +43,24 @@ mv "$PREFIX/app.new" "$PREFIX/app"
 
 install -m 644 "$SCRIPT_DIR/docker-compose.yml" "$PREFIX/deploy/docker-compose.yml"
 
-# Config (never overwritten)
+# Config. A filled-in file is never overwritten. A missing, empty or incomplete
+# one (for example created by hand with touch) is replaced from the template;
+# a non-empty one is backed up first.
 install -d -m 750 -o root -g slowstrat "$CONF_DIR"
-if [[ ! -f "$ENV_FILE" ]]; then
-  install -m 640 -o root -g slowstrat "$SCRIPT_DIR/slowstrat.env.example" "$ENV_FILE"
+REQUIRED_KEYS=(SLACK_BOT_TOKEN SLACK_APP_TOKEN POSTGRES_PASSWORD ConnectionStrings__GameEvents EventStore)
+env_complete() {
+  local key
+  for key in "${REQUIRED_KEYS[@]}"; do
+    grep -Eq "^${key}=.+" "$ENV_FILE" || return 1
+  done
+}
+if [[ ! -f "$ENV_FILE" ]] || ! env_complete; then
+  if [[ -s "$ENV_FILE" ]]; then
+    backup="$ENV_FILE.bak.$(date +%Y%m%d%H%M%S)"
+    cp -p "$ENV_FILE" "$backup"
+    echo "$ENV_FILE was incomplete; saved it as $backup and rewrote it from the template."
+  fi
+  install -m 640 -o root -g slowstrat -T "$SCRIPT_DIR/slowstrat.env.example" "$ENV_FILE"
   pw="$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9')"
   sed -i "s/POSTGRES_PASSWORD=REPLACE_ME/POSTGRES_PASSWORD=$pw/; s/Password=REPLACE_ME/Password=$pw/" "$ENV_FILE"
   echo "Created $ENV_FILE with a random database password."
@@ -58,7 +72,7 @@ install -m 644 "$SCRIPT_DIR/slowstrat.service" /etc/systemd/system/slowstrat.ser
 systemctl daemon-reload
 systemctl enable slowstrat-db.service slowstrat.service
 
-if [[ -n "${NEW_CONFIG:-}" ]] || grep -q 'REPLACE_ME' "$ENV_FILE"; then
+if [[ -n "${NEW_CONFIG:-}" ]] || grep -q 'REPLACE_ME' "$ENV_FILE" || ! env_complete; then
   echo
   echo "Next: put your Slack tokens in $ENV_FILE, then run:"
   echo "  sudo systemctl start slowstrat"
