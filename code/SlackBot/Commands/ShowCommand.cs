@@ -11,15 +11,18 @@ public class ShowCommand : ICommand
     public ShowCommand(GameState state) => _state = state;
 
     public string Help =>
-        "show map                    — ASCII overview of all provinces\n" +
-        "show region [name]          — detail on a province and its tuatha\n" +
-        "show tuath [name]           — detail on a tuath and its tricha ceata\n" +
+        "show map                    — overview of Ireland: who holds what, and where your people are\n" +
+        "show province [name]        — a province, its tuatha and who holds them (also: show region)\n" +
+        "show tuath [name]           — a tuath and its tricha cét\n" +
+        "show tc [place]             — one tricha cét and every road out of it, with travel days\n" +
+        "show route to [place]       — fastest way from your seat; or show route [from] to [place]\n" +
         "show generals               — list your generals and their locations\n" +
         "show general [name]         — full detail on a specific general\n" +
         "show armies                 — list your armies\n" +
         "show army [name]            — full detail on a specific army\n" +
         "show status                 — summary of your kingdom\n" +
-        "show rulers                 — every ruler in the game and their seat";
+        "show rulers                 — every ruler in the game and their seat\n" +
+        "Place names ignore accents and can be shortened, e.g. *show tc ui maine thoir*.";
 
     public bool Matches(string text) =>
         text.StartsWith("show", System.StringComparison.OrdinalIgnoreCase);
@@ -31,13 +34,19 @@ public class ShowCommand : ICommand
             sub = sub.Substring("show".Length).Trim();
 
         if (sub.Equals("map", System.StringComparison.OrdinalIgnoreCase))
-            return Task.FromResult(MapRenderer.RenderMap(_state.Map));
+            return Task.FromResult(MapRenderer.RenderMap(_state.Map, MapViewer.For(_state, userId)));
 
-        if (sub.StartsWith("region ", System.StringComparison.OrdinalIgnoreCase))
-            return Task.FromResult(ShowRegion(sub.Substring("region ".Length).Trim()));
+        if (TryArg(sub, "province", out var provinceName) || TryArg(sub, "region", out provinceName))
+            return Task.FromResult(ShowProvince(userId, provinceName));
 
-        if (sub.StartsWith("tuath ", System.StringComparison.OrdinalIgnoreCase))
-            return Task.FromResult(ShowTuath(sub.Substring("tuath ".Length).Trim()));
+        if (TryArg(sub, "tuath", out var tuathName))
+            return Task.FromResult(ShowTuath(userId, tuathName));
+
+        if (TryArg(sub, "tc", out var place) || TryArg(sub, "place", out place))
+            return Task.FromResult(ShowPlace(userId, place));
+
+        if (TryArg(sub, "route", out var route))
+            return Task.FromResult(ShowRoute(userId, route));
 
         if (sub.Equals("generals", System.StringComparison.OrdinalIgnoreCase))
             return Task.FromResult(ShowGenerals(userId));
@@ -59,30 +68,87 @@ public class ShowCommand : ICommand
             return Task.FromResult(ShowStatus(userId));
 
         return Task.FromResult(
-            "Unknown show command. Available:\n" +
-            "• show map\n" +
-            "• show region [name]\n" +
-            "• show tuath [name]\n" +
-            "• show generals\n" +
-            "• show general [name]\n" +
-            "• show armies\n" +
-            "• show army [name]\n" +
-            "• show status\n" +
-            "• show rulers");
+            "Unknown show command. Type *help* for the list, or try *show map*.");
     }
 
-    private string ShowRegion(string name)
+    private static bool TryArg(string sub, string word, out string arg)
     {
-        var province = _state.Map.FindProvince(name);
-        if (province == null) return $"No province found matching '{name}'.";
-        return MapRenderer.RenderProvince(province);
+        arg = "";
+        if (sub.Equals(word, System.StringComparison.OrdinalIgnoreCase)) return true;
+        if (!sub.StartsWith(word + " ", System.StringComparison.OrdinalIgnoreCase)) return false;
+        arg = sub[(word.Length + 1)..].Trim();
+        return true;
     }
 
-    private string ShowTuath(string name)
+    private string ShowProvince(string userId, string name)
     {
-        var tuath = _state.Map.FindTuath(name);
-        if (tuath == null) return $"No tuath found matching '{name}'.";
-        return MapRenderer.RenderTuath(tuath);
+        if (name.Length == 0) return "Which province? e.g. *show province Meath*. The provinces are listed in *show map*.";
+        var matches = _state.Map.FindProvinceMatches(name);
+        if (matches.Count == 0) return $"No province matches '{name}'. The provinces are listed in *show map*.";
+        if (matches.Count > 1) return $"'{name}' could be {string.Join(" or ", matches.Select(p => p.Name))}.";
+        return MapRenderer.RenderProvince(_state.Map, matches[0], MapViewer.For(_state, userId));
+    }
+
+    private string ShowTuath(string userId, string name)
+    {
+        if (name.Length == 0) return "Which tuath? e.g. *show tuath Uí Maine*. *show province [name]* lists them.";
+        var matches = _state.Map.FindTuathMatches(name);
+        if (matches.Count == 0) return $"No tuath matches '{name}'. *show province [name]* lists the tuatha in a province.";
+        if (matches.Count > 1) return $"'{name}' could be {string.Join(", ", matches.Take(6).Select(t => t.Name))}. Be more specific.";
+        return MapRenderer.RenderTuath(matches[0], MapViewer.For(_state, userId));
+    }
+
+    private string ShowPlace(string userId, string name)
+    {
+        if (name.Length == 0) return "Which place? e.g. *show tc Uí Maine Thoir*.";
+        var lookup = _state.Map.ResolveRegion(name);
+        if (lookup.Region == null) return Map.DescribeFailure(name, lookup);
+        return MapRenderer.RenderRegion(lookup.Region, MapViewer.For(_state, userId));
+    }
+
+    // "to [place]" starts from your seat; "[from] to [place]" starts from a place or one of your people.
+    private string ShowRoute(string userId, string text)
+    {
+        const string usage = "Usage: *show route to [place]* from your seat, or *show route [from] to [place]*. " +
+                             "[from] can be a place or one of your generals.";
+        string fromText, toText;
+        if (text.StartsWith("to ", System.StringComparison.OrdinalIgnoreCase))
+            (fromText, toText) = ("", text[3..].Trim());
+        else
+        {
+            var sep = text.IndexOf(" to ", System.StringComparison.OrdinalIgnoreCase);
+            if (sep < 0) return usage;
+            (fromText, toText) = (text[..sep].Trim(), text[(sep + 4)..].Trim());
+        }
+        if (toText.Length == 0) return usage;
+
+        var viewer = MapViewer.For(_state, userId);
+        Region? from;
+        if (fromText.Length == 0)
+        {
+            from = GetKing(userId)?.Location;
+            if (from == null) return "You have no seat yet, so name where to start: *show route [from] to [place]*.";
+        }
+        else
+        {
+            from = viewer.OwnForces.FirstOrDefault(e =>
+                       e.Id.Equals(fromText, System.StringComparison.OrdinalIgnoreCase) ||
+                       (e.Id.Split(' ', 2) is [_, var bare] && bare.Equals(fromText, System.StringComparison.OrdinalIgnoreCase)))?.Location;
+            if (from == null)
+            {
+                var fromLookup = _state.Map.ResolveRegion(fromText);
+                if (fromLookup.Region == null) return Map.DescribeFailure(fromText, fromLookup);
+                from = fromLookup.Region;
+            }
+        }
+
+        var toLookup = _state.Map.ResolveRegion(toText);
+        if (toLookup.Region == null) return Map.DescribeFailure(toText, toLookup);
+
+        var route = _state.Map.ShortestPath(from, toLookup.Region);
+        return route == null
+            ? $"There's no way from {from.Name} to {toLookup.Region.Name}."
+            : MapRenderer.RenderRoute(route, viewer);
     }
 
     private King? GetKing(string userId) =>

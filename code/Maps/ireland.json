@@ -1,0 +1,122 @@
+{
+  "name": "Ireland",
+  "linkDays": 1.0,
+  "layouts": {
+    "five": {
+      "cells": ["Lár", "Thuaidh", "Theas", "Thiar", "Thoir"],
+      "links": [["Lár", "Thuaidh"], ["Lár", "Theas"], ["Lár", "Thiar"], ["Lár", "Thoir"], ["Thuaidh", "Thoir"], ["Thoir", "Theas"], ["Theas", "Thiar"], ["Thiar", "Thuaidh"]]
+    },
+    "six": {
+      "cells": ["Lár", "Thuaidh", "Theas", "Thiar", "Thoir", "Imill"],
+      "links": [["Lár", "Thuaidh"], ["Lár", "Theas"], ["Lár", "Thiar"], ["Lár", "Thoir"], ["Lár", "Imill"], ["Thuaidh", "Thoir"], ["Thoir", "Theas"], ["Theas", "Thiar"], ["Thiar", "Thuaidh"], ["Thuaidh", "Imill"], ["Thoir", "Imill"]]
+    }
+  },
+  "provinces": [
+    { "name": "Tír Eoghain", "abbrev": "TIR", "row": 1, "col": 2, "terrain": "Mountain",
+      "tuatha": [
+        { "name": "Cenél nEógain", "terrain": "Mountain", "layout": "five" },
+        { "name": "Fernmag", "terrain": "Mountain", "layout": "five" },
+        { "name": "Airgialla", "terrain": "Plain", "layout": "five" },
+        { "name": "Tír Eoghain Íochtarach", "terrain": "Plain", "layout": "five" }
+      ] },
+    { "name": "Ulaidh", "abbrev": "ULA", "row": 0, "col": 4, "terrain": "Plain",
+      "tuatha": [
+        { "name": "Dál nAraide", "terrain": "Plain", "layout": "five" },
+        { "name": "Uí Echach Coba", "terrain": "Plain", "layout": "five" },
+        { "name": "Leth Cathail", "terrain": "Coast", "layout": "five" }
+      ] },
+    { "name": "Dál Fiatach", "abbrev": "DAL", "row": 0, "col": 5, "terrain": "Coast",
+      "tuatha": [
+        { "name": "Dál Fiatach Thuaidh", "terrain": "Coast", "layout": "five" },
+        { "name": "Uí Blaithmaic", "terrain": "Coast", "layout": "five" }
+      ] },
+    { "name": "Breifne", "abbrev": "BRE", "row": 2, "col": 3, "terrain": "Forest",
+      "tuatha": [
+        { "name": "Breifne Uí Ruairc", "terrain": "Forest", "layout": "five" },
+        { "name": "Breifne Uí Raghallaigh", "terrain": "Forest", "layout": "five" },
+        { "name": "Muintir Eolais", "terrain": "Plain", "layout": "five" }
+      ] },
+    { "name": "Connacht", "abbrev": "CON", "row": 3, "col": 1, "terrain": "Plain",
+      "tuatha": [
+        { "name": "Uí Fiachrach Muaidhe", "terrain": "Coast", "layout": "five" },
+        { "name": "Tír Fiachrach", "terrain": "Coast", "layout": "five" },
+        { "name": "Uí Briúin Seola", "terrain": "Plain", "layout": "five" },
+        { "name": "Maigh Seola", "terrain": "Plain", "layout": "five" },
+        { "name": "Uí Maine", "terrain": "Plain", "layout": "five" }
+      ] },
+    { "name": "Meath", "abbrev": "MEA", "row": 2, "col": 4, "terrain": "Plain",
+      "tuatha": [
+        { "name": "Clann Cholmáin", "terrain": "Plain", "layout": "six" },
+        { "name": "Muintir Thadgáin", "terrain": "Plain", "layout": "six" },
+        { "name": "Síl nÁedo Sláine", "terrain": "Plain", "layout": "six" },
+        { "name": "Southern Brega", "terrain": "Plain", "layout": "six" },
+        { "name": "Lóigis", "terrain": "Plain", "layout": "six" }
+      ] },
+    { "name": "Leinster", "abbrev": "LEI", "row": 4, "col": 4, "terrain": "Plain",
+      "tuatha": [
+        { "name": "Uí Dúnlainge", "terrain": "Plain", "layout": "six" },
+        { "name": "Uí Cheinnselaig", "terrain": "Plain", "layout": "six" },
+        { "name": "Uí Failge", "terrain": "Forest", "layout": "six" },
+        { "name": "Uí Muiredaig", "terrain": "Plain", "layout": "six" }
+      ] },
+    { "name": "Osraighe", "abbrev": "OSR", "row": 4, "col": 3, "terrain": "Forest",
+      "tuatha": [
+        { "name": "Uí Duach", "terrain": "Forest", "layout": "six" },
+        { "name": "Uí Riagáin", "terrain": "Forest", "layout": "five" },
+        { "name": "Uí Cearbhaill", "terrain": "Plain", "layout": "five" }
+      ] },
+    { "name": "Munster", "abbrev": "MUN", "row": 5, "col": 2, "terrain": "Plain",
+      "tuatha": [
+        { "name": "Thomond", "terrain": "Plain", "layout": "five" },
+        { "name": "Uí Fidgenti", "terrain": "Plain", "layout": "five" },
+        { "name": "Ormond", "terrain": "Plain", "layout": "five" },
+        { "name": "Corca Baiscinn", "terrain": "Coast", "layout": "five" },
+        { "name": "Desmond", "terrain": "Mountain", "layout": "five" }
+      ] }
+  ],
+  "borders": [
+    { "from": "Cenél nEógain Thoir", "to": "Fernmag Thiar", "days": 1.5 },
+    { "from": "Cenél nEógain Theas", "to": "Airgialla Thuaidh", "days": 1.5 },
+    { "from": "Fernmag Theas", "to": "Tír Eoghain Íochtarach Thuaidh", "days": 1.5 },
+    { "from": "Airgialla Thoir", "to": "Tír Eoghain Íochtarach Thiar", "days": 1.5 },
+    { "from": "Dál nAraide Theas", "to": "Uí Echach Coba Thuaidh", "days": 1.5 },
+    { "from": "Uí Echach Coba Theas", "to": "Leth Cathail Thuaidh", "days": 1.5 },
+    { "from": "Dál Fiatach Thuaidh Theas", "to": "Uí Blaithmaic Thuaidh", "days": 1.5 },
+    { "from": "Breifne Uí Ruairc Theas", "to": "Breifne Uí Raghallaigh Thuaidh", "days": 1.5 },
+    { "from": "Breifne Uí Raghallaigh Theas", "to": "Muintir Eolais Thuaidh", "days": 1.5 },
+    { "from": "Uí Fiachrach Muaidhe Theas", "to": "Uí Briúin Seola Thuaidh", "days": 1.5 },
+    { "from": "Tír Fiachrach Thoir", "to": "Uí Briúin Seola Thiar", "days": 1.5 },
+    { "from": "Uí Briúin Seola Theas", "to": "Maigh Seola Thuaidh", "days": 1.5 },
+    { "from": "Maigh Seola Thoir", "to": "Uí Maine Thiar", "days": 1.5 },
+    { "from": "Clann Cholmáin Thoir", "to": "Muintir Thadgáin Thiar", "days": 1.5 },
+    { "from": "Clann Cholmáin Theas", "to": "Síl nÁedo Sláine Thuaidh", "days": 1.5 },
+    { "from": "Muintir Thadgáin Theas", "to": "Southern Brega Thuaidh", "days": 1.5 },
+    { "from": "Síl nÁedo Sláine Thoir", "to": "Southern Brega Thiar", "days": 1.5 },
+    { "from": "Síl nÁedo Sláine Theas", "to": "Lóigis Thuaidh", "days": 1.5 },
+    { "from": "Uí Dúnlainge Theas", "to": "Uí Muiredaig Thuaidh", "days": 1.5 },
+    { "from": "Uí Failge Thoir", "to": "Uí Muiredaig Thiar", "days": 1.5 },
+    { "from": "Uí Muiredaig Theas", "to": "Uí Cheinnselaig Thuaidh", "days": 1.5 },
+    { "from": "Uí Duach Theas", "to": "Uí Riagáin Thuaidh", "days": 1.5 },
+    { "from": "Uí Riagáin Theas", "to": "Uí Cearbhaill Thuaidh", "days": 1.5 },
+    { "from": "Thomond Thoir", "to": "Uí Fidgenti Thiar", "days": 1.5 },
+    { "from": "Uí Fidgenti Thoir", "to": "Ormond Thiar", "days": 1.5 },
+    { "from": "Thomond Theas", "to": "Corca Baiscinn Thuaidh", "days": 1.5 },
+    { "from": "Corca Baiscinn Thoir", "to": "Desmond Thiar", "days": 1.5 },
+    { "from": "Uí Fidgenti Theas", "to": "Desmond Thuaidh", "days": 1.5 },
+    { "from": "Fernmag Thoir", "to": "Dál nAraide Thiar", "days": 2.0 },
+    { "from": "Tír Eoghain Íochtarach Thoir", "to": "Dál Fiatach Thuaidh Thiar", "days": 2.0 },
+    { "from": "Airgialla Theas", "to": "Breifne Uí Ruairc Thuaidh", "days": 2.0 },
+    { "from": "Tír Eoghain Íochtarach Thiar", "to": "Uí Fiachrach Muaidhe Thoir", "days": 2.0 },
+    { "from": "Leth Cathail Thoir", "to": "Uí Blaithmaic Thiar", "days": 2.0 },
+    { "from": "Breifne Uí Ruairc Thiar", "to": "Uí Fiachrach Muaidhe Thoir", "days": 2.0 },
+    { "from": "Muintir Eolais Thoir", "to": "Clann Cholmáin Thuaidh", "days": 2.0 },
+    { "from": "Uí Maine Thoir", "to": "Clann Cholmáin Thiar", "days": 2.0 },
+    { "from": "Maigh Seola Theas", "to": "Thomond Thuaidh", "days": 2.0 },
+    { "from": "Lóigis Theas", "to": "Uí Dúnlainge Thuaidh", "days": 2.0 },
+    { "from": "Síl nÁedo Sláine Theas", "to": "Uí Muiredaig Thuaidh", "days": 2.0 },
+    { "from": "Lóigis Thiar", "to": "Uí Duach Thoir", "days": 2.0 },
+    { "from": "Uí Failge Thiar", "to": "Uí Riagáin Thoir", "days": 2.0 },
+    { "from": "Uí Cearbhaill Theas", "to": "Ormond Thuaidh", "days": 2.0 },
+    { "from": "Uí Cheinnselaig Theas", "to": "Desmond Thuaidh", "days": 2.0 }
+  ]
+}

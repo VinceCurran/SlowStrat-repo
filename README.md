@@ -32,11 +32,18 @@ Each player plays in a **private direct message with the bot**. Nobody else can 
 ```
 join Aodh                                   claim a free kingdom and become King Aodh
 recruit general Conall                      raise a general at your seat
-order General Conall to move to Meath Lár   send your general an order by messenger
+order General Conall to move to Uí Maine    send your general an order by messenger
+show map                                    who holds what, and where your people are
+show tc Ui Maine Thoir                      one place and every road out of it, with travel days
+show route to Clann Cholmain                fastest way there from your seat, leg by leg
 show rulers                                 who else is playing, and where their seat is
 send King Niall: Shall we march together?   send a letter to another ruler by messenger
 help                                        every command
 ```
+
+Place names ignore accents and case, and can be shortened as long as only one place fits. A tuath's name means its central tricha cét (Lár). A march order is checked when you give it, so a misspelt place is caught straight away.
+
+The map itself lives in [`code/Maps/ireland.json`](code/Maps/ireland.json); see [`code/Maps/README.md`](code/Maps/README.md) to change it or make another.
 
 `join` gives you an unruled tuath, preferring a province where nobody else has their seat. You can only order your own generals. A letter is delivered to the other ruler's DM when the messenger arrives, with a hint for how to reply.
 
