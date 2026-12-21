@@ -35,6 +35,20 @@ public class MessengerArrivesEvent : GameEvent
     }
 }
 
+// An envoy or spy has spent another game-day at a rival's court.
+public class AgentWorksEvent : GameEvent
+{
+    public AgentWorksEvent(string agentId, DateTime scheduledTime, string? id = null)
+        : base(agentId, scheduledTime, id) { }
+}
+
+// Word that a spy was caught has travelled back to the ruler they served.
+public class AgentLostNewsEvent : GameEvent
+{
+    public AgentLostNewsEvent(string agentId, DateTime scheduledTime, string? id = null)
+        : base(agentId, scheduledTime, id) { }
+}
+
 // An entity (general, army) has completed one leg of a march and arrived at a region.
 public class EntityArrivesEvent : GameEvent
 {

@@ -6,10 +6,10 @@ namespace SlackStrategyGame.GameLogic;
 // What people on the spot see, and how a unit writes home about it.
 public static class FieldReport
 {
-    // Everyone else in the unit's tricha cét. Messengers slip by unnoticed.
+    // Everyone else in the unit's tricha cét. Messengers and spies slip by unnoticed.
     public static List<Entity> Company(GameState state, Entity unit) =>
         state.Entities.All()
-            .Where(e => e != unit && e is not Messenger && e.Location == unit.Location)
+            .Where(e => e != unit && e is not Messenger && !e.IsCovert && e.Location == unit.Location)
             .OrderBy(e => e.Type).ThenBy(e => e.Id)
             .ToList();
 

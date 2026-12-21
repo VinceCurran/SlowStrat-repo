@@ -33,6 +33,12 @@ public class Intelligence
                 known[s.SubjectId] = s;
     }
 
+    // For someone who has left the ruler's service for good.
+    public void Forget(string factionId, string subjectId)
+    {
+        if (_byFaction.TryGetValue(factionId, out var known)) known.Remove(subjectId);
+    }
+
     public Sighting? LastKnown(string factionId, string subjectId) =>
         _byFaction.TryGetValue(factionId, out var known) ? known.GetValueOrDefault(subjectId) : null;
 

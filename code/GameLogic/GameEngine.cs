@@ -8,7 +8,7 @@ using System.Threading.Tasks;
 
 namespace SlackStrategyGame.GameLogic;
 
-public class GameEngine
+public partial class GameEngine
 {
     private readonly GameState _state;
     private readonly IGameNotifier _notifier;
@@ -24,8 +24,11 @@ public class GameEngine
 
     private static readonly Regex RulerName = new(@"^[\p{L}][\p{L}' -]{0,23}$");
 
-    public GameEngine(GameState state, IGameNotifier notifier, IEventStore eventStore)
+    public GameEngine(GameState state, IGameNotifier notifier, IEventStore eventStore,
+        IAgentMind? mind = null, Random? dice = null)
     {
+        _mind = mind;
+        _dice = dice ?? Random.Shared;
         _state = state;
         _notifier = notifier;
         _eventStore = eventStore;
@@ -72,6 +75,12 @@ public class GameEngine
             if (unit.March != null) _state.Scheduler.Cancel(unit.March);
             unit.March = leg;
         }
+        foreach (var work in restored.OfType<AgentWorksEvent>())
+        {
+            if (_state.Entities.Get<Agent>(work.TargetEntityId) is not { } agent) continue;
+            agent.NextWork = work;
+            AskCounsel(agent);
+        }
         await PersistChangesAsync();
     }
 
@@ -109,6 +118,7 @@ public class GameEngine
             var king = new King(kingId, homeland.Name, seat, slackUserId);
             _state.Entities.Register(king);
             ClaimHomeland(king);
+            _state.Silver.Set(king.FactionId, Treasuries.Opening, _state.Clock.Now);
             await LogEntityRegisteredAsync(king);
             await AnnounceArrivalAsync(king);
 
@@ -137,6 +147,8 @@ public class GameEngine
 
             // The king can only go by the last report, so every estimate here does too.
             var believedAt = LastKnownRegion(king, recipient);
+
+            if (recipient is Agent agent) return await DispatchAgentOrderAsync(king, agent, believedAt, content);
 
             // Check a march order now, so a misspelt place fails here rather than silently in the field,
             // and write the place's full name into the order.
@@ -282,6 +294,12 @@ public class GameEngine
                 case EntityArrivesEvent e:
                     await HandleEntityArrivesAsync(e);
                     break;
+                case AgentWorksEvent e:
+                    await HandleAgentWorksAsync(e);
+                    break;
+                case AgentLostNewsEvent e:
+                    await HandleAgentLostNewsAsync(e);
+                    break;
             }
         }
         finally { _state.Clock.LeaveEvent(); }
@@ -293,7 +311,7 @@ public class GameEngine
         if (messenger == null || !messenger.IsAlive) return;
 
         var recipient = _state.Entities.Get(e.TargetEntityId);
-        if (recipient == null) return;
+        if (recipient == null || recipient is Agent { State.Caught: true }) return;
 
         // Not where they were said to be: ask around and ride after them.
         if (e.RegionName != null && _state.Map.GetRegion(e.RegionName) is { } reached && reached != recipient.Location)
@@ -313,6 +331,7 @@ public class GameEngine
         // We intercept scheduler additions to also persist them
         var wasStanding = recipient.March == null;
         recipient.HandleEvent(e, _state);
+        if (recipient is Agent agent) await ObeyAsync(agent, e.Message);
         await PersistChangesAsync();
 
         if (wasStanding && recipient.March != null)
@@ -354,6 +373,7 @@ public class GameEngine
             FieldReport.Send(_state, unit, $"I have arrived at {region.Name}. {LandNote(unit, region)}");
         else if (company.Any(o => o.FactionId != unit.FactionId || o is King))
             FieldReport.Send(_state, unit, $"I am passing through {region.Name} on the way to {unit.March.FinalDestinationName}.");
+        if (unit is Agent agent && unit.March == null) await SettleInAsync(agent);
         await PersistChangesAsync();
 
         await WitnessAsync(unit, unit.March == null ? "has arrived at" : "is passing through");
@@ -370,6 +390,8 @@ public class GameEngine
     // a ruler on the spot sees it with their own eyes, otherwise one of their units writes home.
     private async Task WitnessAsync(Entity subject, string did)
     {
+        if (subject.IsCovert) return;
+
         var observers = FieldReport.Company(_state, subject)
             .Where(o => o.FactionId != subject.FactionId)
             .GroupBy(o => o.FactionId)
@@ -462,11 +484,17 @@ public class GameEngine
                                       new Message(r.MessageSenderId!, r.MessageRecipientId!,
                                           r.MessageContent!, r.MessageSentAt!.Value, r.MessageId),
                                       r.DestinationEntityId!),
+                    "Envoy"     => new Agent(r.Id, EntityType.Envoy, r.FactionId, location, r.Sheet!),
+                    "Spy"       => new Agent(r.Id, EntityType.Spy, r.FactionId, location, r.Sheet!),
                     _ => throw new InvalidOperationException($"Unknown entity type: {r.EntityType}")
                 };
                 _state.Entities.Register(entity);
                 RecordFirstPosition(entity, stored.OccurredAt);
-                if (entity is King replayedKing) ClaimHomeland(replayedKing);
+                if (entity is King replayedKing)
+                {
+                    ClaimHomeland(replayedKing);
+                    _state.Silver.Set(replayedKing.FactionId, Treasuries.Opening, stored.OccurredAt);
+                }
                 break;
             }
             case "MessengerArrived":
@@ -495,6 +523,24 @@ public class GameEngine
             {
                 var r = JsonSerializer.Deserialize<IntelGainedPayload>(stored.Payload, JsonOptions)!;
                 _state.Intel.Record(r.FactionId, r.Sightings);
+                break;
+            }
+            case "AgentChanged":
+            {
+                var r = JsonSerializer.Deserialize<AgentChangedPayload>(stored.Payload, JsonOptions)!;
+                if (_state.Entities.Get<Agent>(r.AgentId) is { } agent) agent.State = r.State;
+                break;
+            }
+            case "AgentGone":
+            {
+                var r = JsonSerializer.Deserialize<AgentGonePayload>(stored.Payload, JsonOptions)!;
+                if (_state.Entities.Get<Agent>(r.AgentId) is { } agent) Forget(agent);
+                break;
+            }
+            case "SilverSettled":
+            {
+                var r = JsonSerializer.Deserialize<SilverSettledPayload>(stored.Payload, JsonOptions)!;
+                _state.Silver.Set(r.FactionId, r.Balance, r.AsOf);
                 break;
             }
             case "MessengerKilled":
@@ -556,6 +602,8 @@ public class GameEngine
                 g.Id, "General", g.FactionId, g.Location.Name)),
             Army a => JsonSerializer.Serialize(new EntityRegisteredPayload(
                 a.Id, "Army", a.FactionId, a.Location.Name, Size: a.Size)),
+            Agent a => JsonSerializer.Serialize(new EntityRegisteredPayload(
+                a.Id, a.Type.ToString(), a.FactionId, a.Location.Name, Sheet: a.Sheet)),
             Messenger m => JsonSerializer.Serialize(new EntityRegisteredPayload(
                 m.Id, "Messenger", m.FactionId, m.Location.Name,
                 MessageId: m.Payload.Id,
@@ -591,7 +639,8 @@ public class GameEngine
         string? SlackUserId = null, int Size = 0,
         string? MessageId = null, string? MessageSenderId = null,
         string? MessageRecipientId = null, string? MessageContent = null,
-        DateTime? MessageSentAt = null, string? DestinationEntityId = null);
+        DateTime? MessageSentAt = null, string? DestinationEntityId = null,
+        CharacterSheet? Sheet = null);
 
     private record MessengerArrivedPayload(string MessengerId, string RecipientId);
     private record EntityArrivedPayload(string EntityId, string DestinationRegionName, DateTime? SeenAt = null);

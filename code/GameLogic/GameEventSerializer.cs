@@ -36,6 +36,12 @@ public static class GameEventSerializer
                 e.FinalDestinationName,
                 e.ScheduledTime
             }),
+            AgentWorksEvent or AgentLostNewsEvent => JsonSerializer.Serialize(new
+            {
+                gameEvent.Id,
+                gameEvent.TargetEntityId,
+                gameEvent.ScheduledTime
+            }),
             _ => throw new InvalidOperationException($"Cannot serialize event type: {gameEvent.GetType().Name}")
         };
 
@@ -54,6 +60,16 @@ public static class GameEventSerializer
                 var d = JsonSerializer.Deserialize<EntityArrivesDto>(payload, Options)!;
                 return new EntityArrivesEvent(d.TargetEntityId, d.DestinationRegionName, d.ScheduledTime, d.Id, d.FinalDestinationName);
             }
+            case nameof(AgentWorksEvent):
+            {
+                var d = JsonSerializer.Deserialize<AgentEventDto>(payload, Options)!;
+                return new AgentWorksEvent(d.TargetEntityId, d.ScheduledTime, d.Id);
+            }
+            case nameof(AgentLostNewsEvent):
+            {
+                var d = JsonSerializer.Deserialize<AgentEventDto>(payload, Options)!;
+                return new AgentLostNewsEvent(d.TargetEntityId, d.ScheduledTime, d.Id);
+            }
             default:
                 throw new InvalidOperationException($"Unknown event type: {eventType}");
         }
@@ -61,5 +77,6 @@ public static class GameEventSerializer
 
     private record MessageDto(string Id, string SenderId, string RecipientId, string Content, DateTime SentAt, List<Sighting>? Report = null);
     private record MessengerArrivesDto(string Id, string TargetEntityId, string MessengerId, DateTime ScheduledTime, MessageDto Message, string? RegionName = null);
+    private record AgentEventDto(string Id, string TargetEntityId, DateTime ScheduledTime);
     private record EntityArrivesDto(string Id, string TargetEntityId, string DestinationRegionName, DateTime ScheduledTime, string? FinalDestinationName = null);
 }

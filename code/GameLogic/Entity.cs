@@ -2,7 +2,7 @@ using System.Collections.Generic;
 
 namespace SlackStrategyGame.GameLogic;
 
-public enum EntityType { King, General, Army, Messenger }
+public enum EntityType { King, General, Army, Messenger, Envoy, Spy }
 
 public abstract class Entity
 {
@@ -13,6 +13,9 @@ public abstract class Entity
     // The leg of road the unit is on, or null if standing still. Until it reaches
     // the next tricha cét it still counts as being in Location, and can be met there.
     public EntityArrivesEvent? March { get; set; }
+
+    // Covert units go unnoticed: nobody who meets them reports them. Spies have to be caught.
+    public virtual bool IsCovert => false;
 
     public List<ITrigger> Triggers { get; } = new();
 

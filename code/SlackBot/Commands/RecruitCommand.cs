@@ -7,9 +7,17 @@ public class RecruitCommand : ICommand
 {
     private readonly GameEngine _game;
 
+    private static readonly (string Word, EntityType Type)[] Agents =
+    [
+        ("fili", EntityType.Envoy), ("envoy", EntityType.Envoy), ("diplomat", EntityType.Envoy), ("poet", EntityType.Envoy),
+        ("spy", EntityType.Spy)
+    ];
+
     public RecruitCommand(GameEngine game) => _game = game;
 
-    public string Help => "recruit general [name]  — raise your general\n  e.g. recruit general Aodh";
+    public string Help => "recruit general [name]  — raise your general\n  e.g. recruit general Aodh\n" +
+        "recruit fili [name]  — hire a poet to serve as your envoy at rival courts\n" +
+        "recruit spy [name]  — hire a spy, to send out or to hunt enemy spies at home";
 
     public bool Matches(string text) =>
         text.StartsWith("recruit", System.StringComparison.OrdinalIgnoreCase);
@@ -26,6 +34,10 @@ public class RecruitCommand : ICommand
             return await _game.RecruitGeneralAsync(userId, name);
         }
 
-        return "Usage: recruit general [name]  e.g. recruit general Aodh";
+        foreach (var (word, type) in Agents)
+            if (sub.StartsWith(word + " ", System.StringComparison.OrdinalIgnoreCase))
+                return await _game.RecruitAgentAsync(userId, type, sub[(word.Length + 1)..]);
+
+        return "Usage: recruit general [name], recruit fili [name] or recruit spy [name]  e.g. recruit fili Dallán";
     }
 }
