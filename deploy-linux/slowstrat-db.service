@@ -1,0 +1,17 @@
+[Unit]
+Description=SlowStrat Postgres (docker compose)
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/slowstrat/deploy
+EnvironmentFile=/etc/slowstrat/slowstrat.env
+ExecStart=/usr/bin/docker compose --env-file /etc/slowstrat/slowstrat.env up -d --wait
+ExecStop=/usr/bin/docker compose --env-file /etc/slowstrat/slowstrat.env stop
+TimeoutStartSec=180
+
+[Install]
+WantedBy=multi-user.target
