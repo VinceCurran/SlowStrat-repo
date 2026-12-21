@@ -26,8 +26,9 @@ public class IntrigueTests
     private async Task StartAsync()
     {
         var places = string.Join(",", Enumerable.Range(0, 5).Select(i =>
-            $$"""{"name":"P{{i}}","abbrev":"P{{i}}","row":0,"col":{{i}},"tuatha":[{"name":"T{{i}}","trichaCeata":[{"name":"T{{i}} X"}]}]}"""));
-        var borders = string.Join(",", Enumerable.Range(0, 4).Select(i => $$"""{"from":"T{{i}} X","to":"T{{i + 1}} X"}"""));
+            $$"""{"name":"P{{i}}","abbrev":"P{{i}}","row":0,"col":{{i}},"tuatha":[{"name":"T{{i}}","trichaCeata":[{"name":"T{{i}} X"}{{(i == 3 ? ",{\"name\":\"T3 Wilds\"}" : "")}}]}]}"""));
+        var borders = string.Join(",", Enumerable.Range(0, 4).Select(i => $$"""{"from":"T{{i}} X","to":"T{{i + 1}} X"}""")
+            .Append("""{"from":"T3 X","to":"T3 Wilds"}"""));
         _state = new GameState(MapLoader.LoadFromJson($$"""{"name":"Road","provinces":[{{places}}],"borders":[{{borders}}]}"""), new GameClock(1, _time));
         _game = new GameEngine(_state, _inbox, _store, _mind, _dice);
         await _game.InitializeAsync();
@@ -70,7 +71,7 @@ public class IntrigueTests
     {
         await RegisterAsync("King Aodh", "King", 0, Aodh);
         await StartAsync();
-        Assert.Contains("Eloquence", await _game.RecruitAgentAsync(Aodh, EntityType.Envoy, "Dallán"));
+        Assert.Contains("Charisma", await _game.RecruitAgentAsync(Aodh, EntityType.Envoy, "Dallán"));
         Assert.Contains("Silver: 25 oz. Income 1, wages 1", await ShowAsync(Aodh, "silver"));
         Assert.Contains("enters your service", await _game.RecruitAgentAsync(Aodh, EntityType.Spy, "Dub"));
         Assert.Contains("costs 20 oz", await _game.RecruitAgentAsync(Aodh, EntityType.Spy, "Fear"));
@@ -192,12 +193,12 @@ public class IntrigueTests
     }
 
     [Fact]
-    public async Task Spy_by_the_road_copies_letters_and_the_original_still_arrives()
+    public async Task Embedded_spy_copies_letters_and_the_original_still_arrives()
     {
         await PlayersAsync(("Spy Dub", "Spy", 0, Able));
-        Assert.Contains("wait at T3 X and intercept", await _game.DispatchOrderAsync(Aodh, "Dub", "wait at T3 X and intercept"));
+        Assert.Contains("live unseen in T3 X", await _game.DispatchOrderAsync(Aodh, "Dub", "embed in T3"));
         await PassDaysAsync(3.5);
-        Assert.Contains("wait at T3 X", await ShowAsync(Aodh, "agents"));
+        Assert.Contains("live unseen in T3 X", await ShowAsync(Aodh, "agents"));
         _dice.Luck = 0.3; // good enough to get at the satchel unnoticed
         await _game.SendLetterAsync(Niall, "King Brian", "Strike at midsummer");
         await PassDaysAsync(0.5);
@@ -213,7 +214,7 @@ public class IntrigueTests
     public async Task A_messenger_who_notices_warns_the_ruler_they_ride_to()
     {
         await PlayersAsync(("Spy Dub", "Spy", 0, Able));
-        await _game.DispatchOrderAsync(Aodh, "Dub", "wait at T3 X and intercept");
+        await _game.DispatchOrderAsync(Aodh, "Dub", "embed in T3");
         await PassDaysAsync(3.5);
         await _game.SendLetterAsync(Niall, "King Brian", "Strike at midsummer");
         await PassDaysAsync(0.9);
@@ -229,7 +230,7 @@ public class IntrigueTests
     public async Task An_intercepted_message_can_be_intercepted_in_turn_but_not_for_ever()
     {
         await PlayersAsync(("Spy Dub", "Spy", 0, Able), ("Spy Lom", "Spy", 2, Able));
-        await _game.DispatchOrderAsync(Aodh, "Dub", "wait at T3 X and intercept");
+        await _game.DispatchOrderAsync(Aodh, "Dub", "embed in T3");
         await PassDaysAsync(3.5);
         _dice.Luck = 0.3;
         await _game.SendLetterAsync(Niall, "King Brian", "Strike at midsummer");
@@ -249,7 +250,7 @@ public class IntrigueTests
     {
         await PlayersAsync(("Spy Dub", "Spy", 0, Able));
         await _game.DispatchOrderAsync(Niall, "Conall", "move to T4 X");
-        await _game.DispatchOrderAsync(Aodh, "Dub", "wait at T3 X and intercept");
+        await _game.DispatchOrderAsync(Aodh, "Dub", "embed in T3");
         await PassDaysAsync(3.5);
         await _game.DispatchOrderAsync(Niall, "Conall", "report"); // rides to T4
         await PassDaysAsync(2.2);
@@ -262,10 +263,169 @@ public class IntrigueTests
     }
 
     [Fact]
-    public async Task A_fili_cannot_lie_in_wait()
+    public async Task A_fili_cannot_be_embedded()
     {
         await PlayersAsync(("Fili Dallán", "Envoy", 0, Able));
-        Assert.Contains("needs a court", await _game.DispatchOrderAsync(Aodh, "Dallán", "wait at T3 X and intercept"));
+        Assert.Contains("needs a court", await _game.DispatchOrderAsync(Aodh, "Dallán", "embed in T3"));
+    }
+
+    [Fact]
+    public async Task Spies_cannot_hide_in_open_country()
+    {
+        await PlayersAsync(("Spy Dub", "Spy", 0, Able));
+        Assert.Contains("*embed in T3 X*", await _game.DispatchOrderAsync(Aodh, "Dub", "embed in T3 Wilds"));
+    }
+
+    [Fact]
+    public async Task Embedded_spy_reports_who_comes_and_goes()
+    {
+        await PlayersAsync(("Spy Dub", "Spy", 0, Able));
+        await _game.DispatchOrderAsync(Aodh, "Dub", "embed in T3");
+        await PassDaysAsync(3.5);
+        await _game.DispatchOrderAsync(Niall, "Conall", "move to T4 X");
+        await PassDaysAsync(4.5);
+        Assert.Contains(_inbox.For(Aodh), m => m.Contains("*Spy Dub*") && m.Contains("General Conall of T2 (on the road to T4 X) is passing through T3 X"));
+        Assert.DoesNotContain(_inbox.For(Niall), m => m.Contains("Dub"));
+    }
+
+    [Theory]
+    [InlineData(10, 1, true)]  // a sharp hunter against a clumsy spy
+    [InlineData(1, 10, false)] // and the reverse
+    public async Task Attributes_decide_whether_a_spy_is_rooted_out(int hunter, int spy, bool caught)
+    {
+        _dice.Luck = 0.12;
+        await PlayersAsync(("Spy Dub", "Spy", 0, new(spy, spy, spy, 5, "")), ("Spy Lom", "Spy", 2, new(hunter, hunter, hunter, 5, "")));
+        await _game.DispatchOrderAsync(Niall, "Lom", "root out the enemy spies");
+        await _game.DispatchOrderAsync(Aodh, "Dub", "go to King Niall and spy");
+        await PassDaysAsync(3.5);
+        Assert.Equal(caught, Get("Spy Dub")!.State.Caught);
+    }
+
+    [Fact]
+    public async Task Near_misses_bring_the_hunter_closer()
+    {
+        _dice.Luck = 0.18;
+        await PlayersAsync(("Spy Dub", "Spy", 0, Able), ("Spy Lom", "Spy", 2, Able));
+        await _game.DispatchOrderAsync(Aodh, "Dub", "go to King Niall and spy");
+        await PassDaysAsync(3.5);
+        Assert.False(Get("Spy Dub")!.State.Caught);
+        Assert.Contains(_inbox.For(Niall), m => m.Contains("getting closer"));
+        await StartAsync();
+        await PassDaysAsync(1);
+        Assert.True(Get("Spy Dub")!.State.Caught);
+    }
+
+    [Fact]
+    public async Task Generals_have_character_sheets_that_survive_a_restart()
+    {
+        await PlayersAsync();
+        var hired = await _game.RecruitGeneralAsync(Aodh, "Fergus");
+        Assert.Contains("Charisma", hired);
+        var before = (await ShowAsync(Aodh, "general Fergus"), await ShowAsync(Niall, "general Conall")); // Conall was saved without one
+        Assert.Contains("Charisma", before.Item2);
+        await StartAsync();
+        Assert.Equal(before, (await ShowAsync(Aodh, "general Fergus"), await ShowAsync(Niall, "general Conall")));
+    }
+
+    [Fact]
+    public async Task Sheets_saved_under_the_old_attribute_names_still_load()
+    {
+        await PlayersAsync();
+        await LogAsync("EntityRegistered", new { Id = "Spy Old", EntityType = "Spy", FactionId = "T0", LocationName = "T0 X",
+            Sheet = new { Eloquence = 7, Guile = 6, Wits = 5, Loyalty = 4, Background = "Old." } });
+        await StartAsync();
+        Assert.Equal(new CharacterSheet(7, 6, 5, 4, "Old."), Get("Spy Old")!.Sheet);
+    }
+
+    [Fact]
+    public async Task Soldiers_seize_messages_and_the_sender_learns_who_did_it()
+    {
+        await PlayersAsync();
+        var reply = await _game.DispatchOrderAsync(Niall, "Conall", "intercept messengers at T3");
+        Assert.Contains("act of war", reply);
+        await PassDaysAsync(1.5);
+        await StartAsync(); // the standing order survives
+        _dice.Luck = 0;
+        await _game.SendLetterAsync(Aodh, "King Brian", "Strike at midsummer");
+        await PassDaysAsync(3.5);
+        await StartAsync(); // and so does the loss of the letter
+        await PassDaysAsync(8);
+        Assert.DoesNotContain(_inbox.For(Brian), m => m.Contains("midsummer"));
+        Assert.Single(_inbox.For(Niall), m => m.Contains("from King Aodh to King Brian") && m.Contains("Strike at midsummer"));
+        Assert.Single(_inbox.For(Aodh), m => m.Contains("General Conall of T2 stopped me by force at T3 X"));
+        Assert.DoesNotContain(await _store.LoadPendingEventsAsync(), p => p.EventType is nameof(MessengerPassesEvent) or nameof(MessengerArrivesEvent));
+    }
+
+    [Fact]
+    public async Task A_messenger_who_escapes_names_the_soldiers_who_chased_them()
+    {
+        await PlayersAsync();
+        await _game.DispatchOrderAsync(Niall, "Conall", "intercept messengers at T3");
+        await PassDaysAsync(1.5);
+        await _game.SendLetterAsync(Aodh, "King Brian", "Strike at midsummer");
+        await PassDaysAsync(3.5);
+        await StartAsync();
+        await PassDaysAsync(1);
+        Assert.Contains(_inbox.For(Brian), m => m.Contains("Strike at midsummer") && m.Contains("got away from General Conall of T2 at T3 X"));
+    }
+
+    [Theory]
+    [InlineData("intercept King Brian's messengers at T3", true)] // someone else's messengers
+    [InlineData("intercept messengers from Aodh at T3", false)]
+    [InlineData("let no messengers pass at T3", false)]
+    public async Task Soldiers_only_stop_the_rulers_they_were_told_to(string order, bool arrives)
+    {
+        await PlayersAsync();
+        await _game.DispatchOrderAsync(Niall, "Conall", order);
+        await PassDaysAsync(1.5);
+        _dice.Luck = 0;
+        await _game.SendLetterAsync(Aodh, "King Brian", "Strike at midsummer");
+        await PassDaysAsync(5);
+        Assert.Equal(arrives, _inbox.For(Brian).Any(m => m.Contains("midsummer")));
+    }
+
+    [Theory]
+    [InlineData("let messengers pass")]
+    [InlineData("stop intercepting messengers")]
+    [InlineData("move to T2")]
+    public async Task Soldiers_can_be_called_off(string order)
+    {
+        await PlayersAsync();
+        await _game.DispatchOrderAsync(Niall, "Conall", "intercept messengers");
+        await _game.DispatchOrderAsync(Niall, "Conall", order);
+        await PassDaysAsync(0.5);
+        _dice.Luck = 0;
+        await _game.SendLetterAsync(Aodh, "King Brian", "Strike at midsummer");
+        await PassDaysAsync(5);
+        Assert.Contains(_inbox.For(Brian), m => m.Contains("midsummer"));
+    }
+
+    [Theory]
+    [InlineData("intercept messengers from King Nobody at T3")]
+    [InlineData("intercept Nobody's messengers at T3")]
+    [InlineData("intercept all messengers except King Aodh's at T3")]
+    [InlineData("intercept messengers at Nowhere")]
+    [InlineData("do not let messengers pass at T3")]
+    public async Task Unclear_orders_to_stop_messengers_are_refused(string order)
+    {
+        await PlayersAsync();
+        Assert.DoesNotContain("Order dispatched", await _game.DispatchOrderAsync(Niall, "Conall", order));
+    }
+
+    [Fact]
+    public async Task Two_blockades_on_one_road_come_to_an_end()
+    {
+        await PlayersAsync();
+        await RegisterAsync("General Fergus", "General", 0);
+        await StartAsync();
+        await _game.DispatchOrderAsync(Niall, "Conall", "intercept messengers at T1");
+        await _game.DispatchOrderAsync(Aodh, "Fergus", "intercept messengers at T1");
+        await PassDaysAsync(2);
+        _dice.Luck = 0;
+        await _game.SendLetterAsync(Brian, "King Aodh", "Peace?");
+        await _game.SendLetterAsync(Aodh, "King Brian", "War!");
+        await PassDaysAsync(30);
+        Assert.DoesNotContain(await _store.LoadPendingEventsAsync(), p => p.EventType is nameof(MessengerPassesEvent) or nameof(MessengerArrivesEvent));
     }
 
     [Fact]
@@ -298,7 +458,7 @@ public class IntrigueTests
     {
         var mind = new ScriptedMind();
         _mind = mind;
-        await PlayersAsync(("Fili Dallán", "Envoy", 0, Able with { Wits = 1, Eloquence = 1 })); // too dull to learn anything alone
+        await PlayersAsync(("Fili Dallán", "Envoy", 0, Able with { Intelligence = 1, Charisma = 1 })); // too dull to learn anything alone
         await _game.DispatchOrderAsync(Aodh, "Dallán", "go to King Niall and listen, and flatter the queen");
         await PassDaysAsync(2.1);
         await Task.Delay(50);

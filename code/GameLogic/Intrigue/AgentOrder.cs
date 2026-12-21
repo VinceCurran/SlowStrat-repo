@@ -12,7 +12,7 @@ public record AgentOrder(bool ReportOnly, King? Host, Stance Stance, Region? Pla
     public const string Usage =
         "Tell them where to go and how to behave, e.g. *go to King Niall and listen*. " +
         "The ways to behave are *courtly* (a fili only), *listen*, *probe* and *spy*, from safest to boldest. " +
-        "A spy can also *wait at [place] and intercept* messengers. Or say *come home*, or *report*.";
+        "A spy can also be *embedded in [settlement]* to intercept messengers there, or *root out spies* at home. Or say *come home*, or *report*.";
 
     private static readonly (Stance Stance, string[] Words)[] Manners =
     [
@@ -22,8 +22,8 @@ public record AgentOrder(bool ReportOnly, King? Host, Stance Stance, Region? Pla
         (Stance.Courtly, ["courtly", "courteous", "courtesy", "polite", "praise", "befriend"])
     ];
 
-    private static readonly Regex Travel = new(@"\b(?:(?:go|travel|ride|move|sail|walk|return|head)(?: back)? to|visit|spy on|listen to|look in on|(?:wait|hide) (?:at|in|near|by)|intercept (?:(?:all |any )?(?:messengers|messages|letters) )?(?:at|in|near))\s+(?:the )?(?:(?:court|seat|castle|hall|house) of )?");
-    private static readonly Regex Homeward = new(@"\b(?:(?:come|go|return|travel|ride|head)(?: back)? home|come back|guard|hunt spies)\b");
+    private static readonly Regex Travel = new(@"\b(?:(?:go|travel|ride|move|sail|walk|return|head)(?: back)? to|visit|spy on|listen to|look in on|(?:embed|settle|hide|live|stay)(?: yourself)? (?:at|in)|embedded (?:at|in)|intercept (?:(?:all |any )?(?:messengers|messages|letters) )?(?:at|in))\s+(?:the )?(?:(?:court|seat|castle|hall|house) of )?");
+    private static readonly Regex Homeward = new(@"\b(?:(?:come|go|return|travel|ride|head)(?: back)? home|come back|guard|(?:hunt|root out|find|catch)(?: (?:the|any|all|enemy|their))* spies|counter ?intelligence)\b");
     private static readonly Regex Negated = new(@"\b(?:not|never|no|without|dont|avoid|nor)(?: \w+)?$");
 
     // postedTo and currentStance fill in what the words leave out ("listen" on its own). When a ruler
@@ -53,16 +53,20 @@ public record AgentOrder(bool ReportOnly, King? Host, Stance Stance, Region? Pla
             place = goal.Place;
             host = goal.King ?? state.Entities.AllOf<King>().FirstOrDefault(k => k.Location == place);
             if (place == null)
-                return (null, "I don't know that ruler or place. Name a ruler from *show rulers*, e.g. *go to King Niall and listen*, or a place in full, e.g. *wait at Uí Maine Thoir and intercept*.");
+                return (null, "I don't know that ruler or place. Name a ruler from *show rulers*, e.g. *go to King Niall and listen*, or a tuath, e.g. *embed in Uí Maine*.");
         }
 
         if (host?.FactionId == agent.FactionId || (host == null && Homeward.IsMatch(words)))
             return (new AgentOrder(false, null, Stance.Home), null);
 
         if (place != null && host == null)
-            return agent.IsSpy
-                ? (new AgentOrder(false, null, Stance.Intercept, place), null)
-                : (null, $"No ruler sits at {place.Name}. A fili needs a court to visit, but a spy could lie in wait there.");
+        {
+            if (!agent.IsSpy) return (null, $"No ruler sits at {place.Name}. A fili needs a court to visit, but a spy could be embedded there.");
+            // Spies need people to hide among, so open country won't do.
+            if (place.ParentTuath is { } tuath && Map.SeatOf(tuath) is var town && town != place)
+                return (null, $"{place.Name} is open country, with nobody to hide among. The settlement in {tuath.Name} is {town.Name}: *embed in {town.Name}*.");
+            return (new AgentOrder(false, null, Stance.Embedded, place), null);
+        }
 
         var stance = FindManner(words, host);
         if (stance == Stance.Courtly && agent.IsSpy)
@@ -94,10 +98,10 @@ public record AgentOrder(bool ReportOnly, King? Host, Stance Stance, Region? Pla
         return null;
     }
 
-    private static string Clean(string s) =>
+    internal static string Clean(string s) =>
         Regex.Replace(Map.Normalize(s).Replace("'", "").Replace("’", ""), @"[^\p{L}\p{N}]+", " ").Trim();
 
-    private static IEnumerable<string> NamesOf(King king)
+    internal static IEnumerable<string> NamesOf(King king)
     {
         yield return Clean(king.Id);
         yield return Clean(king.FactionId);
@@ -105,7 +109,7 @@ public record AgentOrder(bool ReportOnly, King? Host, Stance Stance, Region? Pla
         if (king.Id.Split(' ', 2) is [_, var bare]) yield return Clean(bare);
     }
 
-    public string Describe() => ReportOnly ? "report" : Place != null ? $"wait at {Place.Name} and intercept messengers" : Host == null ? "come home" :
+    public string Describe() => ReportOnly ? "report" : Place != null ? $"live unseen in {Place.Name} and intercept messengers" : Host == null ? "come home" :
         $"go to {Host.Id}'s seat at {Host.Location.Name} and " + Stance switch
         {
             Stance.Courtly => "keep to courtly business",

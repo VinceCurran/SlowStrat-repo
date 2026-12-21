@@ -49,7 +49,7 @@ public class MessengerPassesEvent : GameEvent
     }
 }
 
-// An envoy or spy has spent another game-day at a rival's court, or lying in wait.
+// An envoy or spy has spent another game-day at a rival's court, or embedded in a settlement.
 public class AgentWorksEvent : GameEvent
 {
     public AgentWorksEvent(string agentId, DateTime scheduledTime, string? id = null)

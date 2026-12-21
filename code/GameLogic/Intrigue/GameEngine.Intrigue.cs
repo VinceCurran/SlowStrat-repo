@@ -54,7 +54,7 @@ public partial class GameEngine
             return $"*{id}* enters your service at {king.Location.Name} for {cost:0} oz of silver, and {agent.State.PayPerDay:0} oz a game-day while at home.\n" +
                    $"{sheet.Describe()}\n" +
                    (type == EntityType.Spy
-                       ? $"At home they hunt for enemy spies. To send them out: *order {id} to go to [ruler] and spy*"
+                       ? $"At home they root out enemy spies. To embed them at a rival's seat: *order {id} to go to [ruler] and spy*"
                        : $"To send them out: *order {id} to go to [ruler] and listen*");
         }
         finally { _gate.Release(); }
@@ -139,7 +139,7 @@ public partial class GameEngine
         {
             FieldReport.Send(_state, agent, agent.March is { } leg
                 ? $"I am on the road from {agent.Location.Name} to {leg.FinalDestinationName ?? leg.DestinationRegionName}."
-                : $"I am at {agent.Location.Name}. My orders: {(agent.State.PostedPlace is { } place ? new AgentOrder(false, null, Stance.Intercept, _state.Map.GetRegion(place)).Describe() : agent.State.PostedTo is { } at && _state.KingOf(at) is { } h ? new AgentOrder(false, h, agent.State.Stance).Describe() : "stay at home")}.");
+                : $"I am at {agent.Location.Name}. My orders: {(agent.State.PostedPlace is { } place ? new AgentOrder(false, null, Stance.Embedded, _state.Map.GetRegion(place)).Describe() : agent.State.PostedTo is { } at && _state.KingOf(at) is { } h ? new AgentOrder(false, h, agent.State.Stance).Describe() : "stay at home")}.");
             return;
         }
 
@@ -153,7 +153,7 @@ public partial class GameEngine
         var excuse = agent.State.Expelled ? $"I was sent away in disgrace. I will not be received again by {BarredCourts(agent)}. " : "";
         await SetStateAsync(agent, agent.State with
         {
-            Stance = order.Stance, PostedTo = order.Host?.FactionId, PostedPlace = order.Place?.Name, Instructions = message.Content, Expelled = false
+            Stance = order.Stance, PostedTo = order.Host?.FactionId, PostedPlace = order.Place?.Name, Suspicion = (order.Host ?? king).Location == agent.Location ? agent.State.Suspicion : 0, Instructions = message.Content, Expelled = false
         });
 
         var destination = order.Place ?? (order.Host ?? king).Location;
@@ -228,7 +228,7 @@ public partial class GameEngine
         if (_state.Entities.Get<Agent>(e.TargetEntityId) is not { State.Caught: false } agent || agent.NextWork?.Id != e.Id) return;
         agent.NextWork = null;
         if (_state.KingOf(agent.FactionId) is not { } king || agent.March != null || PostOf(agent) != agent.Location) return;
-        // The ruler with a reason to catch them: at a court its king, by a road whoever holds the land.
+        // The ruler with a reason to catch them: at a court its king, elsewhere whoever holds the land.
         var host = agent.State.PostedTo is { } court ? _state.KingOf(court)
             : agent.Location.OwnedByFactionId is { } owner && owner != agent.FactionId ? _state.KingOf(owner) : null;
 
@@ -263,7 +263,7 @@ public partial class GameEngine
     {
         (_, Stance.Courtly) => 0,
         (true, Stance.Listen) => 2,
-        (true, Stance.Intercept) => 3,
+        (true, Stance.Embedded) => 3,
         (true, Stance.Probe) => 4,
         (true, _) => 6,
         (false, Stance.Listen) => 2,
@@ -275,8 +275,13 @@ public partial class GameEngine
         _state.Entities.AllOf<Agent>()
             .Where(a => a.IsSpy && a.FactionId == host.FactionId && a.State.PostedTo == null
                 && a.Location == host.Location && a.March == null && !a.State.Caught)
-            .OrderByDescending(a => a.Sheet.Guile + a.Sheet.Wits)
+            .OrderByDescending(a => HuntingSkill(a))
             .ToList();
+
+    // Working out who doesn't belong takes a sharp mind most of all, then friends who will talk and an
+    // understanding of how liars work. Percent a day.
+    private static double HuntingSkill(Agent hunter) =>
+        (hunter.Sheet.Intelligence * 2 + hunter.Sheet.Charisma + hunter.Sheet.Guile) * 0.3;
 
     private async Task<bool> IsCaughtAsync(Agent agent, King host, AgentCounsel? counsel)
     {
@@ -284,16 +289,25 @@ public partial class GameEngine
         if (risk == 0) return false;
 
         var guards = agent.Location == host.Location ? GuardsOf(host) : [];
-        // Each guard adds about 6%, less against someone who only listens.
-        var watch = guards.Sum(g => (g.Sheet.Guile + g.Sheet.Wits) * 0.6) * (agent.State.Stance == Stance.Listen ? 0.5 : 1);
-        var chance = Math.Clamp(risk + watch - (agent.Sheet.Guile - 5) * 1.5 - (counsel?.Discretion ?? 0) * 3, 1, 75);
+        // Each spy hunter adds about 6%, and a sharp general at the seat a little. It is harder to pick
+        // out someone who only listens. Once a hunter has the scent, every day gets more dangerous.
+        var watch = guards.Sum(HuntingSkill)
+            + _state.Entities.AllOf<General>().Where(g => g.FactionId == host.FactionId && g.Location == agent.Location && g.March == null)
+                .Sum(g => g.Sheet.Intelligence * 0.2);
+        if (agent.State.Stance == Stance.Listen) watch /= 2;
+        // Charm helps an agent pass for a harmless guest, and guile helps them lie when asked.
+        var cover = (agent.Sheet.Guile - 5) * 1.5 + (agent.Sheet.Charisma - 5) * 0.75 + (counsel?.Discretion ?? 0) * 3;
+        var chance = Math.Clamp(risk + watch + agent.State.Suspicion - cover, 1, 75);
 
         var roll = _dice.NextDouble() * 100;
         var guard = guards.FirstOrDefault();
         if (roll >= chance)
         {
             if (guard != null && roll < chance + 8)
-                await NotifyAsync(host, $":mag: {guard.Id} tells you: _someone at your seat is asking questions they shouldn't. I haven't found out who._");
+            {
+                await SetStateAsync(agent, agent.State with { Suspicion = agent.State.Suspicion + guard.Sheet.Intelligence });
+                await NotifyAsync(host, $":mag: {guard.Id} tells you: _someone at your seat is asking questions they shouldn't. I haven't found out who, but I am getting closer._");
+            }
             return false;
         }
 
@@ -321,7 +335,7 @@ public partial class GameEngine
         StopWork(fili);
         await SetStateAsync(fili, fili.State with
         {
-            PostedTo = null, Stance = Stance.Home, Expelled = true,
+            PostedTo = null, Suspicion = 0, Stance = Stance.Home, Expelled = true,
             BarredFrom = (fili.State.BarredFrom ?? []).Append(host.FactionId).Distinct().ToList()
         });
         if (_state.KingOf(fili.FactionId) is { } king) March.Begin(_state, fili, king.Location);
@@ -344,9 +358,9 @@ public partial class GameEngine
 
     private async Task GatherAsync(Agent agent, King king, King host, AgentCounsel? counsel)
     {
-        var talent = agent.IsSpy || agent.State.Stance == Stance.Spy ? agent.Sheet.Guile : agent.Sheet.Eloquence;
+        var talent = agent.IsSpy || agent.State.Stance == Stance.Spy ? agent.Sheet.Guile : agent.Sheet.Charisma;
         var atHome = agent.Sheet.FosteredIn != null && host.Location.ParentTuath?.Province.Name == agent.Sheet.FosteredIn;
-        var score = 1 + _dice.Next(10) + (talent + agent.Sheet.Wits) / 2 + (atHome ? 2 : 0) + (counsel?.Insight ?? 0);
+        var score = 1 + _dice.Next(10) + (talent + agent.Sheet.Intelligence) / 2 + (atHome ? 2 : 0) + (counsel?.Insight ?? 0);
         var count = score < 9 ? 0 : score < 13 ? 1 : score < 17 ? 2 : 3;
         if (count == 0) return;
 
@@ -432,7 +446,7 @@ public partial class GameEngine
             if (_state.Silver.Balance(agent.FactionId) <= 0 || _state.KingOf(agent.FactionId) is not { } king) continue;
             if (_dice.NextDouble() * 100 >= InterceptChance(agent)) continue;
 
-            var noticed = _dice.NextDouble() * 100 < Math.Clamp((11 - agent.Sheet.Guile) * 4, 4, 40);
+            var noticed = _dice.NextDouble() * 100 < Math.Clamp(12 + messenger.Sheet.Intelligence * 1.8 - (agent.Sheet.Guile - 5) * 3, 3, 50);
             var copy = new MessageCopiedPayload(messenger.Id, agent.FactionId, here.Name, noticed);
             RecordCopy(messenger, copy);
             await LogAsync("MessageCopied", copy);
@@ -441,28 +455,32 @@ public partial class GameEngine
 
             var text = message.Content.Length > 800 ? message.Content[..800] + "…" : message.Content;
             Courier.Send(_state, agent, king, king.Location,
-                $"At {here.Name} I got at a messenger from {message.SenderId} to {message.RecipientId}. They carried this:\n\"{text}\"" +
+                $"At {here.Name} I got at a messenger from {NameOfSender(message)} to {message.RecipientId}. They carried this:\n\"{text}\"" +
                 (noticed ? "\nI fear the messenger noticed." : ""),
                 (message.Report ?? []).Where(s => s.FactionId != agent.FactionId).Select(s => s with { ReportedBy = agent.Id }).ToList(),
                 [.. message.Lineage, agent.FactionId]);
         }
 
-        if (here != toward) Courier.RideOn(_state, messenger.Id, here, toward);
+        if (!await StoppedByForceAsync(messenger, here) && here != toward) Courier.RideOn(_state, messenger.Id, here, toward);
         await PersistChangesAsync();
     }
 
-    // Spies lying in wait, anyone told to spy at a court, and a spy guarding their own ruler's seat.
+    // At work where they were sent, and paid.
+    private bool IsEmbedded(Agent a) =>
+        a.March == null && !a.State.Caught && PostOf(a) == a.Location && _state.Silver.Balance(a.FactionId) > 0;
+
+    // Spies embedded in a settlement, anyone told to spy at a court, and a spy hunter at home.
     private bool CanIntercept(Agent a) => a.March == null && !a.State.Caught && a.State.Stance switch
     {
-        Stance.Intercept or Stance.Spy => PostOf(a) == a.Location,
+        Stance.Embedded or Stance.Spy => IsEmbedded(a),
         Stance.Home => a.IsSpy && _state.KingOf(a.FactionId)?.Location == a.Location,
         _ => false
     };
 
-    // Percent. An average spy lying in wait stops about half the messengers who pass; it is harder
-    // for one with other work to do.
+    // Percent. An average embedded spy gets at about two messages in five. A fili is watched more
+    // closely, and a spy hunter has other work.
     private static double InterceptChance(Agent a) =>
-        (a.Sheet.Guile + a.Sheet.Wits) * (a.State.Stance == Stance.Intercept ? 5 : 2.5);
+        (a.Sheet.Guile + a.Sheet.Intelligence) * (a.IsSpy && a.State.Stance != Stance.Home ? 4 : 2.5);
 
     private static void RecordCopy(Messenger messenger, MessageCopiedPayload copy)
     {

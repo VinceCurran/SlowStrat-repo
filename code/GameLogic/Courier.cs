@@ -23,7 +23,7 @@ public static class Courier
         return days;
     }
 
-    // The next place on the messenger's road, where someone may be lying in wait.
+    // The next place on the messenger's road, where a spy or soldiers may be waiting.
     public static void RideOn(GameState state, string messengerId, Region at, Region toward)
     {
         var route = state.Map.ShortestPath(at, toward);

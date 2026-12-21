@@ -14,6 +14,9 @@ public abstract class Entity
     // the next tricha cét it still counts as being in Location, and can be met there.
     public EntityArrivesEvent? March { get; set; }
 
+    // Set while the unit is under orders to stop messengers by force. It only does so once it gets there.
+    public Blockade? Blockade { get; set; }
+
     // Covert units go unnoticed: nobody who meets them reports them. Spies have to be caught.
     public virtual bool IsCovert => false;
 

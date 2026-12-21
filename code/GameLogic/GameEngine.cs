@@ -171,9 +171,23 @@ public partial class GameEngine
                     : $" From there, the march to {lookup.Region.Name} takes about {route.Days:F1} game-days.";
             }
 
+            var warning = "";
+            if (marchNote == null)
+            {
+                var (blockade, error) = BlockadeOrder.Read(_state, king.FactionId, content);
+                if (error != null) return error;
+                if (blockade != null)
+                {
+                    if (blockade.Place != null && _state.Map.ShortestPath(believedAt, blockade.Place) == null)
+                        return $"There's no way from {believedAt.Name} to {blockade.Place.Name}.";
+                    content = blockade.Describe();
+                    warning = $"\nOrder: *{content}*." + (blockade.Lift ? "" : AggressionWarning);
+                }
+            }
+
             var days = await SendMessengerAsync(king, recipient, believedAt, content);
             return $"Order dispatched. The messenger should reach {believedAt.Name}, where {recipient.Id} was last reported, " +
-                   $"in {days:F1} game-days, and will follow if {recipient.Id} has moved on.{marchNote}";
+                   $"in {days:F1} game-days, and will follow if {recipient.Id} has moved on.{marchNote}{warning}";
         }
         finally { _gate.Release(); }
     }
@@ -339,6 +353,7 @@ public partial class GameEngine
         var wasStanding = recipient.March == null;
         recipient.HandleEvent(e, _state);
         if (recipient is Agent agent) await ObeyAsync(agent, e.Message);
+        else await ObeyBlockadeOrderAsync(recipient, e.Message);
         await PersistChangesAsync();
 
         if (wasStanding && recipient.March != null)
@@ -350,11 +365,12 @@ public partial class GameEngine
                 await LearnAsync(king.FactionId, e.Message.Report);
 
             var sender = _state.Entities.Get(e.Message.SenderId);
-            var from = sender is King sk ? $"{sk.Id} of {sk.FactionId}" : e.Message.SenderId;
+            var from = sender is King sk ? $"{sk.Id} of {sk.FactionId}" : sender is Messenger ? "your own messenger, turned back on the road" : e.Message.SenderId;
             var age = _state.Clock.DaysBetween(e.Message.SentAt, _state.Clock.Now);
             var sent = age >= 0.05 ? $", sent {age:0.#} game-days ago" : "";
             var tampered = messenger.TamperedAt == null ? ""
                 : $"\n:warning: _The messenger thinks someone went through their satchel at {messenger.TamperedAt}._";
+            if (messenger.ChasedBy != null) tampered += $"\n:crossed_swords: _The messenger got away from {messenger.ChasedBy}, who tried to stop them by force._";
             var replyHint = sender is King ? $"\n_Reply with: send {sender.Id}: [your message]_" : "";
             await NotifyAsync(king, $":scroll: A messenger arrives from *{from}*{sent}:\n>{e.Message.Content.Replace("\n", "\n>")}{tampered}{replyHint}");
         }
@@ -379,7 +395,8 @@ public partial class GameEngine
         // when they run into a rival, and when they pass the king's own seat.
         var company = FieldReport.Company(_state, unit);
         if (unit.March == null)
-            FieldReport.Send(_state, unit, $"I have arrived at {region.Name}. {LandNote(unit, region)}");
+            FieldReport.Send(_state, unit, $"I have arrived at {region.Name}. {LandNote(unit, region)}" +
+                (unit.Blockade is { } b && b.RegionName == region.Name ? $" We will stop {Whose(b)} messengers here." : ""));
         else if (company.Any(o => o.FactionId != unit.FactionId || o is King))
             FieldReport.Send(_state, unit, $"I am passing through {region.Name} on the way to {unit.March.FinalDestinationName}.");
         if (unit is Agent agent && unit.March == null) await SettleInAsync(agent);
@@ -402,9 +419,10 @@ public partial class GameEngine
         if (subject.IsCovert) return;
 
         var observers = FieldReport.Company(_state, subject)
+            .Concat(_state.Entities.AllOf<Agent>().Where(a => a.IsSpy && a.Location == subject.Location && IsEmbedded(a)))
             .Where(o => o.FactionId != subject.FactionId)
             .GroupBy(o => o.FactionId)
-            .Select(g => g.First()); // kings sort first, then generals, then armies
+            .Select(g => g.First()); // kings sort first, then generals, armies, filid and spies
 
         foreach (var observer in observers)
         {
@@ -487,7 +505,7 @@ public partial class GameEngine
                 Entity entity = r.EntityType switch
                 {
                     "King"      => new King(r.Id, r.FactionId, location, r.SlackUserId!),
-                    "General"   => new General(r.Id, r.FactionId, location),
+                    "General"   => new General(r.Id, r.FactionId, location, r.Sheet),
                     "Army"      => new Army(r.Id, r.FactionId, location, r.Size),
                     "Messenger" => new Messenger(r.Id, r.FactionId, location,
                                       new Message(r.MessageSenderId!, r.MessageRecipientId!,
@@ -558,6 +576,18 @@ public partial class GameEngine
                 _state.Silver.Set(r.FactionId, r.Balance, r.AsOf);
                 break;
             }
+            case "BlockadeChanged":
+            {
+                var r = JsonSerializer.Deserialize<BlockadeChangedPayload>(stored.Payload, JsonOptions)!;
+                if (_state.Entities.Get(r.UnitId) is { } unit) unit.Blockade = r.Blockade;
+                break;
+            }
+            case "MessengerChased":
+            {
+                var r = JsonSerializer.Deserialize<MessengerChasedPayload>(stored.Payload, JsonOptions)!;
+                if (_state.Entities.Get<Messenger>(r.MessengerId) is { } chased) chased.ChasedBy = r.By;
+                break;
+            }
             case "MessengerKilled":
             {
                 var r = JsonSerializer.Deserialize<MessengerKilledPayload>(stored.Payload, JsonOptions)!;
@@ -594,12 +624,13 @@ public partial class GameEngine
         if (_state.Entities.Get(entityId) != null)
             return $"A general named '{generalName}' already exists.";
 
-        var general = new General(entityId, king.FactionId, king.Location);
+        var general = new General(entityId, king.FactionId, king.Location,
+            CharacterSheet.Roll(EntityType.General, _state.Map.AllProvinces.ToList(), _dice));
         _state.Entities.Register(general);
         await LogEntityRegisteredAsync(general);
         await AnnounceArrivalAsync(general);
 
-        return $"*{entityId}* has joined your cause at {king.Location.Name}.";
+        return $"*{entityId}* has joined your cause at {king.Location.Name}.\n{general.Sheet.Describe()}";
     }
 
     // A new game starts with an empty map; players arrive with "join".
@@ -614,7 +645,7 @@ public partial class GameEngine
             King k => JsonSerializer.Serialize(new EntityRegisteredPayload(
                 k.Id, "King", k.FactionId, k.Location.Name, SlackUserId: k.SlackUserId)),
             General g => JsonSerializer.Serialize(new EntityRegisteredPayload(
-                g.Id, "General", g.FactionId, g.Location.Name)),
+                g.Id, "General", g.FactionId, g.Location.Name, Sheet: g.Sheet)),
             Army a => JsonSerializer.Serialize(new EntityRegisteredPayload(
                 a.Id, "Army", a.FactionId, a.Location.Name, Size: a.Size)),
             Agent a => JsonSerializer.Serialize(new EntityRegisteredPayload(
