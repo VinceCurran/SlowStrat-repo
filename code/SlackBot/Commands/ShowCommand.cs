@@ -239,7 +239,9 @@ public class ShowCommand : ICommand
     }
 
     private string Orders(Agent agent) =>
-        agent.State.OrderedTo is { } to && _state.KingOf(to) is { } host
+        agent.State.OrderedPlace is { } place
+            ? new AgentOrder(false, null, Stance.Intercept, _state.Map.GetRegion(place)).Describe()
+        : agent.State.OrderedTo is { } to && _state.KingOf(to) is { } host
             ? new AgentOrder(false, host, agent.State.OrderedStance).Describe()
             : agent.IsSpy ? "at home, hunting enemy spies" : "at home";
 

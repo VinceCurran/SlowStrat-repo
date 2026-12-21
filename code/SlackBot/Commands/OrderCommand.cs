@@ -10,7 +10,8 @@ public class OrderCommand : ICommand
     public OrderCommand(GameEngine game) => _game = game;
 
     public string Help => "order [recipient] to [message]  — send an order by messenger to one of your generals\n  e.g. order General Alex to move to Clann Cholmáin\n  (a tuath's name means its central tricha cét; accents are optional)\n  order General Alex to report  — have them write back with where they are and who they see\n" +
-        "order Fili Dallán to go to King Niall and listen  — send a fili or spy to a rival's seat. Say how bold to be:\n  courtly (fili only), listen, probe or spy. Bring them back with *come home*";
+        "order Fili Dallán to go to King Niall and listen  — send a fili or spy to a rival's seat. Say how bold to be:\n  courtly (fili only), listen, probe or spy. Bring them back with *come home*\n" +
+        "order Spy Dub to wait at Uí Maine Thoir and intercept  — have a spy copy what passing messengers carry";
 
     public bool Matches(string text) =>
         text.StartsWith("order ", System.StringComparison.OrdinalIgnoreCase) ||

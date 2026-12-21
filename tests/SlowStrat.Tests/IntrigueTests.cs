@@ -192,6 +192,83 @@ public class IntrigueTests
     }
 
     [Fact]
+    public async Task Spy_by_the_road_copies_letters_and_the_original_still_arrives()
+    {
+        await PlayersAsync(("Spy Dub", "Spy", 0, Able));
+        Assert.Contains("wait at T3 X and intercept", await _game.DispatchOrderAsync(Aodh, "Dub", "wait at T3 X and intercept"));
+        await PassDaysAsync(3.5);
+        Assert.Contains("wait at T3 X", await ShowAsync(Aodh, "agents"));
+        _dice.Luck = 0.3; // good enough to get at the satchel unnoticed
+        await _game.SendLetterAsync(Niall, "King Brian", "Strike at midsummer");
+        await PassDaysAsync(0.5);
+        await StartAsync(); // the letter is on the road
+        await PassDaysAsync(2);
+        Assert.Contains(_inbox.For(Brian), m => m.Contains("Strike at midsummer") && !m.Contains(":warning:"));
+        Assert.DoesNotContain(_inbox.For(Aodh), m => m.Contains("midsummer"));
+        await PassDaysAsync(2);
+        Assert.Single(_inbox.For(Aodh), m => m.Contains("a messenger from King Niall to King Brian") && m.Contains("Strike at midsummer"));
+    }
+
+    [Fact]
+    public async Task A_messenger_who_notices_warns_the_ruler_they_ride_to()
+    {
+        await PlayersAsync(("Spy Dub", "Spy", 0, Able));
+        await _game.DispatchOrderAsync(Aodh, "Dub", "wait at T3 X and intercept");
+        await PassDaysAsync(3.5);
+        await _game.SendLetterAsync(Niall, "King Brian", "Strike at midsummer");
+        await PassDaysAsync(0.9);
+        _dice.Luck = 0.1;
+        await PassDaysAsync(0.2);
+        _dice.Luck = 0.99;
+        await StartAsync();
+        await PassDaysAsync(1);
+        Assert.Contains(_inbox.For(Brian), m => m.Contains("Strike at midsummer") && m.Contains("satchel at T3 X"));
+    }
+
+    [Fact]
+    public async Task An_intercepted_message_can_be_intercepted_in_turn_but_not_for_ever()
+    {
+        await PlayersAsync(("Spy Dub", "Spy", 0, Able), ("Spy Lom", "Spy", 2, Able));
+        await _game.DispatchOrderAsync(Aodh, "Dub", "wait at T3 X and intercept");
+        await PassDaysAsync(3.5);
+        _dice.Luck = 0.3;
+        await _game.SendLetterAsync(Niall, "King Brian", "Strike at midsummer");
+        await PassDaysAsync(1.5); // copied at T3 after one day; the copy rides home past T2
+        Assert.DoesNotContain(_inbox.For(Niall), m => m.Contains("midsummer"));
+        await PassDaysAsync(1);
+        // Niall's guard finds out both that the letter leaked and who has a spy.
+        Assert.Single(_inbox.For(Niall), m => m.Contains("a messenger from Spy Dub to King Aodh") && m.Contains("Strike at midsummer"));
+        _dice.Luck = 0.99;
+        await PassDaysAsync(10);
+        Assert.Single(_inbox.For(Aodh), m => m.Contains("midsummer"));
+        Assert.DoesNotContain(await _store.LoadPendingEventsAsync(), p => p.EventType is nameof(MessengerPassesEvent) or nameof(MessengerArrivesEvent));
+    }
+
+    [Fact]
+    public async Task Intercepted_reports_give_up_the_sightings_they_carry_even_after_a_restart()
+    {
+        await PlayersAsync(("Spy Dub", "Spy", 0, Able));
+        await _game.DispatchOrderAsync(Niall, "Conall", "move to T4 X");
+        await _game.DispatchOrderAsync(Aodh, "Dub", "wait at T3 X and intercept");
+        await PassDaysAsync(3.5);
+        await _game.DispatchOrderAsync(Niall, "Conall", "report"); // rides to T4
+        await PassDaysAsync(2.2);
+        await StartAsync(); // Conall's answer is on the road from T4
+        _dice.Luck = 0.3;
+        await PassDaysAsync(5);
+        Assert.Contains(_inbox.For(Aodh), m => m.Contains("a messenger from General Conall to King Niall"));
+        Assert.Contains("General Conall", await ShowAsync(Aodh, "enemies"));
+        Assert.Contains("at T4 X", await ShowAsync(Aodh, "enemies"));
+    }
+
+    [Fact]
+    public async Task A_fili_cannot_lie_in_wait()
+    {
+        await PlayersAsync(("Fili Dallán", "Envoy", 0, Able));
+        Assert.Contains("needs a court", await _game.DispatchOrderAsync(Aodh, "Dallán", "wait at T3 X and intercept"));
+    }
+
+    [Fact]
     public async Task Unpaid_agents_stop_work_and_say_so_once()
     {
         await PlayersAsync(("Fili Dallán", "Envoy", 0, Able));

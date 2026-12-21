@@ -41,6 +41,7 @@ show route to Clann Cholmain                fastest way there from your seat, le
 recruit fili Dallán                         hire a poet as your envoy (15 oz of silver)
 recruit spy Dub                             hire a spy (20 oz of silver)
 order Fili Dallán to go to King Niall and listen   send them to a rival's seat, and say how bold to be
+order Spy Dub to wait at Uí Maine Thoir and intercept   copy what passing messengers carry
 show agents                                 your filid and spies, their orders and their pay
 show agent Dallán                           one agent's character sheet
 show silver                                 treasury, income and wages
@@ -86,7 +87,11 @@ How bold they are is part of the order. Each step also turns up everything in th
 | `probe` | the size of the treasury, and which rival units that ruler knows about | 3 oz | 4 oz |
 | `spy` | letters that ruler sent or received in the last 5 game-days, and where their agents are | 5 oz | 5 oz |
 
+| `wait at [place] and intercept` | whatever passing messengers carry | | 4 oz |
+
 Pay is per game-day. You start with 40 oz of silver and get 1 oz a game-day for each tricha cét you hold. Agents stop work when you run out. An agent only learns what the court knows, so their news can be old or incomplete.
+
+**Intercepted messages.** Every messenger rides through each place on the way, carrying letters, orders or reports, and a rival's spy in any of those places may get at the satchel. A spy lying in wait has the best chance. Agents told to `spy` at a court, and spies guarding their own seat, do it too. They copy the message and send it to their ruler, along with any sightings it held, and the original still arrives. Sometimes the messenger notices, and the ruler who receives the message is warned. The copy travels by messenger as well, so another ruler's spy can intercept that in turn. Words spoken at the same place, such as orders to someone at your seat, can't be intercepted.
 
 **Character sheets.** Each agent has Eloquence, Guile, Wits and Loyalty (1 to 10) and a short background. The stats drive the daily dice. Agents do better in the province that fostered them.
 
@@ -199,6 +204,7 @@ Or via environment variable in Kubernetes:
 | `EntityRegistered` | Entity added to the game (king, general, messenger, fili, spy) | Re-creates entity in registry |
 | `MessengerArrived` | Messenger delivered their message | Updates messenger's location |
 | `EntityArrived` | General/army completed a leg of a march | Updates entity's location |
+| `MessageCopied` | A spy read a messenger's message on the road | Marks who has copied it and whether the messenger noticed |
 | `AgentChanged` | A fili or spy got orders, was caught, or learned something | Replaces that agent's state |
 | `AgentGone` | An agent was dismissed, or word of their death got home | Removes the agent |
 | `SilverSettled` | Silver was spent, or wages changed | Sets a kingdom's balance at that moment |

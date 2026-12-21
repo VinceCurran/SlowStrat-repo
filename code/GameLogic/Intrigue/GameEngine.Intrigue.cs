@@ -118,7 +118,7 @@ public partial class GameEngine
 
             var pay = Agent.Pay(agent.Type, order.Stance);
             await SettleSilverAsync(king.FactionId);
-            await SetStateAsync(agent, agent.State with { PayPerDay = pay, OrderedTo = order.Host?.FactionId, OrderedStance = order.Stance });
+            await SetStateAsync(agent, agent.State with { PayPerDay = pay, OrderedTo = order.Host?.FactionId, OrderedPlace = order.Place?.Name, OrderedStance = order.Stance });
             ride = $"\nOrder: *{order.Describe()}*. Pay: {pay:0} oz of silver a game-day from now on " +
                    $"(income {_state.Silver.Income(king.FactionId):0.#}, all wages {_state.Silver.Wages(king.FactionId):0.#}).";
         }
@@ -139,7 +139,7 @@ public partial class GameEngine
         {
             FieldReport.Send(_state, agent, agent.March is { } leg
                 ? $"I am on the road from {agent.Location.Name} to {leg.FinalDestinationName ?? leg.DestinationRegionName}."
-                : $"I am at {agent.Location.Name}. My orders: {(agent.State.PostedTo is { } at && _state.KingOf(at) is { } h ? new AgentOrder(false, h, agent.State.Stance).Describe() : "stay at home")}.");
+                : $"I am at {agent.Location.Name}. My orders: {(agent.State.PostedPlace is { } place ? new AgentOrder(false, null, Stance.Intercept, _state.Map.GetRegion(place)).Describe() : agent.State.PostedTo is { } at && _state.KingOf(at) is { } h ? new AgentOrder(false, h, agent.State.Stance).Describe() : "stay at home")}.");
             return;
         }
 
@@ -153,14 +153,14 @@ public partial class GameEngine
         var excuse = agent.State.Expelled ? $"I was sent away in disgrace. I will not be received again by {BarredCourts(agent)}. " : "";
         await SetStateAsync(agent, agent.State with
         {
-            Stance = order.Stance, PostedTo = order.Host?.FactionId, Instructions = message.Content, Expelled = false
+            Stance = order.Stance, PostedTo = order.Host?.FactionId, PostedPlace = order.Place?.Name, Instructions = message.Content, Expelled = false
         });
 
-        var destination = (order.Host ?? king).Location;
+        var destination = order.Place ?? (order.Host ?? king).Location;
         if (agent.Location == destination && agent.March == null)
         {
             await SettleInAsync(agent);
-            FieldReport.Send(_state, agent, $"{excuse}I have your new orders: {(order.Host == null ? "stay at home" : order.Describe())}.");
+            FieldReport.Send(_state, agent, $"{excuse}I have your new orders: {(order.Host == null && order.Place == null ? "stay at home" : order.Describe())}.");
             return;
         }
         StopWork(agent);
@@ -171,9 +171,9 @@ public partial class GameEngine
     // They have reached the end of a journey, or been given new orders where they already are.
     private async Task SettleInAsync(Agent agent)
     {
-        if (agent.State.PostedTo is { } posting)
+        if (agent.State.PostedTo != null || agent.State.PostedPlace != null)
         {
-            if (_state.KingOf(posting)?.Location != agent.Location) return;
+            if (PostOf(agent) != agent.Location) return;
             if (agent.NextWork == null) ScheduleWork(agent);
             else AskCounsel(agent);
             return;
@@ -183,12 +183,17 @@ public partial class GameEngine
         if (!agent.State.Expelled || _state.KingOf(agent.FactionId) is not { } king || king.Location != agent.Location) return;
 
         await SettleSilverAsync(agent.FactionId);
-        await SetStateAsync(agent, agent.State with { Expelled = false, PayPerDay = Agent.Pay(agent.Type, Stance.Home), OrderedTo = null, OrderedStance = Stance.Home });
+        await SetStateAsync(agent, agent.State with { Expelled = false, PayPerDay = Agent.Pay(agent.Type, Stance.Home), OrderedTo = null, OrderedPlace = null, OrderedStance = Stance.Home });
         Courier.Send(_state, agent, king, king.Location, $"I was sent away in disgrace. I will not be received again by {BarredCourts(agent)}.");
     }
 
     private string BarredCourts(Agent agent) =>
         string.Join(" or ", (agent.State.BarredFrom ?? []).Select(f => _state.KingOf(f)?.Id ?? f));
+
+    // Where they are meant to be working, or null if that is at home.
+    private Region? PostOf(Agent agent) =>
+        agent.State.PostedPlace is { } place ? _state.Map.GetRegion(place)
+        : agent.State.PostedTo is { } court ? _state.KingOf(court)?.Location : null;
 
     private void ScheduleWork(Agent agent)
     {
@@ -222,8 +227,10 @@ public partial class GameEngine
     {
         if (_state.Entities.Get<Agent>(e.TargetEntityId) is not { State.Caught: false } agent || agent.NextWork?.Id != e.Id) return;
         agent.NextWork = null;
-        if (agent.State.PostedTo is not { } posting || _state.KingOf(posting) is not { } host
-            || _state.KingOf(agent.FactionId) is not { } king || agent.March != null || agent.Location != host.Location) return;
+        if (_state.KingOf(agent.FactionId) is not { } king || agent.March != null || PostOf(agent) != agent.Location) return;
+        // The ruler with a reason to catch them: at a court its king, by a road whoever holds the land.
+        var host = agent.State.PostedTo is { } court ? _state.KingOf(court)
+            : agent.Location.OwnedByFactionId is { } owner && owner != agent.FactionId ? _state.KingOf(owner) : null;
 
         _counsel.Remove(agent.Id, out var asked);
         var counsel = asked is { IsCompletedSuccessfully: true } ? asked.Result : null;
@@ -239,12 +246,12 @@ public partial class GameEngine
         else
         {
             if (agent.State.Unpaid) await SetStateAsync(agent, agent.State with { Unpaid = false });
-            if (await IsCaughtAsync(agent, host, counsel))
+            if (host != null && await IsCaughtAsync(agent, host, counsel))
             {
                 await PersistChangesAsync();
                 return;
             }
-            await GatherAsync(agent, king, host, counsel);
+            if (host != null && agent.State.PostedTo != null) await GatherAsync(agent, king, host, counsel);
         }
 
         ScheduleWork(agent);
@@ -256,6 +263,7 @@ public partial class GameEngine
     {
         (_, Stance.Courtly) => 0,
         (true, Stance.Listen) => 2,
+        (true, Stance.Intercept) => 3,
         (true, Stance.Probe) => 4,
         (true, _) => 6,
         (false, Stance.Listen) => 2,
@@ -275,7 +283,7 @@ public partial class GameEngine
         var risk = Exposure(agent);
         if (risk == 0) return false;
 
-        var guards = GuardsOf(host);
+        var guards = agent.Location == host.Location ? GuardsOf(host) : [];
         // Each guard adds about 6%, less against someone who only listens.
         var watch = guards.Sum(g => (g.Sheet.Guile + g.Sheet.Wits) * 0.6) * (agent.State.Stance == Stance.Listen ? 0.5 : 1);
         var chance = Math.Clamp(risk + watch - (agent.Sheet.Guile - 5) * 1.5 - (counsel?.Discretion ?? 0) * 3, 1, 75);
@@ -299,11 +307,11 @@ public partial class GameEngine
         }
 
         var named = 1 + _dice.Next(10) + (guard == null ? 0 : 2) > agent.Sheet.Loyalty + 2;
-        await NotifyAsync(host, $":dagger_knife: {catcher} caught a spy at {host.Location.Name}, going by the name of {agent.Id[4..]}. " +
+        await NotifyAsync(host, $":dagger_knife: {catcher} caught a spy at {agent.Location.Name}, going by the name of {agent.Id[4..]}. " +
             (named ? $"Before the end they confessed to serving *{_state.KingOf(agent.FactionId)?.Id ?? agent.FactionId}*."
                    : "They died without saying whom they served."));
         await SetStateAsync(agent, agent.State with { Caught = true });
-        var days = _state.KingOf(agent.FactionId) is { } master ? _state.Map.ShortestTravelTime(host.Location, master.Location) ?? 1 : 1;
+        var days = _state.KingOf(agent.FactionId) is { } master ? _state.Map.ShortestTravelTime(agent.Location, master.Location) ?? 1 : 1;
         _state.Scheduler.Schedule(new AgentLostNewsEvent(agent.Id, _state.Clock.After(days)));
         return true;
     }
@@ -400,6 +408,68 @@ public partial class GameEngine
         }
     }
 
+    // ── Intercepting messages ────────────────────────────────────────────────
+
+    // Any messenger can be waylaid, including one carrying a spy's report of an earlier interception.
+    // The message is copied and goes on its way, so nobody knows unless the messenger notices.
+    private async Task HandleMessengerPassesAsync(MessengerPassesEvent e)
+    {
+        if (_state.Entities.Get<Messenger>(e.TargetEntityId) is not { IsAlive: true } messenger
+            || _state.Map.GetRegion(e.RegionName) is not { } here || _state.Map.GetRegion(e.TowardName) is not { } toward) return;
+
+        var message = messenger.Payload;
+        var target = _state.Entities.Get(message.RecipientId);
+        var watchers = _state.Entities.AllOf<Agent>()
+            .Where(a => a.Location == here && CanIntercept(a))
+            .Where(a => a.FactionId != messenger.FactionId && a.FactionId != target?.FactionId
+                && !message.Lineage.Contains(a.FactionId) && !messenger.CopiedBy.Contains(a.FactionId))
+            .GroupBy(a => a.FactionId)
+            .Select(g => g.OrderByDescending(InterceptChance).First())
+            .ToList();
+
+        foreach (var agent in watchers)
+        {
+            if (_state.Silver.Balance(agent.FactionId) <= 0 || _state.KingOf(agent.FactionId) is not { } king) continue;
+            if (_dice.NextDouble() * 100 >= InterceptChance(agent)) continue;
+
+            var noticed = _dice.NextDouble() * 100 < Math.Clamp((11 - agent.Sheet.Guile) * 4, 4, 40);
+            var copy = new MessageCopiedPayload(messenger.Id, agent.FactionId, here.Name, noticed);
+            RecordCopy(messenger, copy);
+            await LogAsync("MessageCopied", copy);
+            // Don't let a spy at court report the same letter again.
+            await SetStateAsync(agent, agent.State with { Told = (agent.State.Told ?? []).Append("letter:" + message.Id).TakeLast(MemorySize).ToList() });
+
+            var text = message.Content.Length > 800 ? message.Content[..800] + "…" : message.Content;
+            Courier.Send(_state, agent, king, king.Location,
+                $"At {here.Name} I got at a messenger from {message.SenderId} to {message.RecipientId}. They carried this:\n\"{text}\"" +
+                (noticed ? "\nI fear the messenger noticed." : ""),
+                (message.Report ?? []).Where(s => s.FactionId != agent.FactionId).Select(s => s with { ReportedBy = agent.Id }).ToList(),
+                [.. message.Lineage, agent.FactionId]);
+        }
+
+        if (here != toward) Courier.RideOn(_state, messenger.Id, here, toward);
+        await PersistChangesAsync();
+    }
+
+    // Spies lying in wait, anyone told to spy at a court, and a spy guarding their own ruler's seat.
+    private bool CanIntercept(Agent a) => a.March == null && !a.State.Caught && a.State.Stance switch
+    {
+        Stance.Intercept or Stance.Spy => PostOf(a) == a.Location,
+        Stance.Home => a.IsSpy && _state.KingOf(a.FactionId)?.Location == a.Location,
+        _ => false
+    };
+
+    // Percent. An average spy lying in wait stops about half the messengers who pass; it is harder
+    // for one with other work to do.
+    private static double InterceptChance(Agent a) =>
+        (a.Sheet.Guile + a.Sheet.Wits) * (a.State.Stance == Stance.Intercept ? 5 : 2.5);
+
+    private static void RecordCopy(Messenger messenger, MessageCopiedPayload copy)
+    {
+        messenger.CopiedBy.Add(copy.FactionId);
+        if (copy.Noticed) messenger.TamperedAt ??= copy.RegionName;
+    }
+
     // ── Bookkeeping ──────────────────────────────────────────────────────────
 
     private async Task SetStateAsync(Agent agent, AgentState state)
@@ -431,6 +501,7 @@ public partial class GameEngine
     }
 
     private record AgentChangedPayload(string AgentId, AgentState State);
+    private record MessageCopiedPayload(string MessengerId, string FactionId, string RegionName, bool Noticed);
     private record AgentGonePayload(string AgentId);
     private record SilverSettledPayload(string FactionId, double Balance, DateTime AsOf);
 }

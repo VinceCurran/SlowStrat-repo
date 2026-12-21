@@ -75,6 +75,9 @@ public partial class GameEngine
             if (unit.March != null) _state.Scheduler.Cancel(unit.March);
             unit.March = leg;
         }
+        // The log of a messenger setting out leaves out what they saw; the pending delivery has it all.
+        foreach (var ride in restored.OfType<MessengerArrivesEvent>())
+            if (_state.Entities.Get<Messenger>(ride.MessengerId) is { } rider) rider.Payload = ride.Message;
         foreach (var work in restored.OfType<AgentWorksEvent>())
         {
             if (_state.Entities.Get<Agent>(work.TargetEntityId) is not { } agent) continue;
@@ -294,6 +297,9 @@ public partial class GameEngine
                 case EntityArrivesEvent e:
                     await HandleEntityArrivesAsync(e);
                     break;
+                case MessengerPassesEvent e:
+                    await HandleMessengerPassesAsync(e);
+                    break;
                 case AgentWorksEvent e:
                     await HandleAgentWorksAsync(e);
                     break;
@@ -320,6 +326,7 @@ public partial class GameEngine
             var days = _state.Map.ShortestTravelTime(reached, recipient.Location) ?? 1.0;
             _state.Scheduler.Schedule(new MessengerArrivesEvent(
                 recipient.Id, messenger.Id, e.Message, _state.Clock.After(days), regionName: recipient.Location.Name));
+            Courier.RideOn(_state, messenger.Id, reached, recipient.Location);
             await PersistChangesAsync();
             return;
         }
@@ -346,8 +353,10 @@ public partial class GameEngine
             var from = sender is King sk ? $"{sk.Id} of {sk.FactionId}" : e.Message.SenderId;
             var age = _state.Clock.DaysBetween(e.Message.SentAt, _state.Clock.Now);
             var sent = age >= 0.05 ? $", sent {age:0.#} game-days ago" : "";
+            var tampered = messenger.TamperedAt == null ? ""
+                : $"\n:warning: _The messenger thinks someone went through their satchel at {messenger.TamperedAt}._";
             var replyHint = sender is King ? $"\n_Reply with: send {sender.Id}: [your message]_" : "";
-            await NotifyAsync(king, $":scroll: A messenger arrives from *{from}*{sent}:\n>{e.Message.Content.Replace("\n", "\n>")}{replyHint}");
+            await NotifyAsync(king, $":scroll: A messenger arrives from *{from}*{sent}:\n>{e.Message.Content.Replace("\n", "\n>")}{tampered}{replyHint}");
         }
     }
 
@@ -523,6 +532,12 @@ public partial class GameEngine
             {
                 var r = JsonSerializer.Deserialize<IntelGainedPayload>(stored.Payload, JsonOptions)!;
                 _state.Intel.Record(r.FactionId, r.Sightings);
+                break;
+            }
+            case "MessageCopied":
+            {
+                var r = JsonSerializer.Deserialize<MessageCopiedPayload>(stored.Payload, JsonOptions)!;
+                if (_state.Entities.Get<Messenger>(r.MessengerId) is { } m) RecordCopy(m, r);
                 break;
             }
             case "AgentChanged":

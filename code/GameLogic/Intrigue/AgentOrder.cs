@@ -7,22 +7,22 @@ namespace SlackStrategyGame.GameLogic;
 
 // A ruler's words to an envoy or spy, understood. Read once when the order is given, so mistakes are
 // caught at once, and again by the agent when the messenger arrives.
-public record AgentOrder(bool ReportOnly, King? Host, Stance Stance)
+public record AgentOrder(bool ReportOnly, King? Host, Stance Stance, Region? Place = null)
 {
     public const string Usage =
         "Tell them where to go and how to behave, e.g. *go to King Niall and listen*. " +
         "The ways to behave are *courtly* (a fili only), *listen*, *probe* and *spy*, from safest to boldest. " +
-        "Or say *come home*, or *report*.";
+        "A spy can also *wait at [place] and intercept* messengers. Or say *come home*, or *report*.";
 
     private static readonly (Stance Stance, string[] Words)[] Manners =
     [
-        (Stance.Spy, ["spy", "spying", "steal", "infiltrate"]),
+        (Stance.Spy, ["spy", "spying", "steal", "infiltrate", "intercept", "intercepting"]),
         (Stance.Probe, ["probe", "probing", "question", "pry", "ask"]),
         (Stance.Listen, ["listen", "listening", "watch", "observe"]),
         (Stance.Courtly, ["courtly", "courteous", "courtesy", "polite", "praise", "befriend"])
     ];
 
-    private static readonly Regex Travel = new(@"\b(?:(?:go|travel|ride|move|sail|walk|return|head)(?: back)? to|visit|spy on|listen to|look in on)\s+(?:the )?(?:(?:court|seat|castle|hall|house) of )?");
+    private static readonly Regex Travel = new(@"\b(?:(?:go|travel|ride|move|sail|walk|return|head)(?: back)? to|visit|spy on|listen to|look in on|(?:wait|hide) (?:at|in|near|by)|intercept (?:(?:all |any )?(?:messengers|messages|letters) )?(?:at|in|near))\s+(?:the )?(?:(?:court|seat|castle|hall|house) of )?");
     private static readonly Regex Homeward = new(@"\b(?:(?:come|go|return|travel|ride|head)(?: back)? home|come back|guard|hunt spies)\b");
     private static readonly Regex Negated = new(@"\b(?:not|never|no|without|dont|avoid|nor)(?: \w+)?$");
 
@@ -32,27 +32,37 @@ public record AgentOrder(bool ReportOnly, King? Host, Stance Stance)
         string? postedTo, Stance currentStance)
     {
         // Lower case, no accents, single spaces, no punctuation.
-        var words = Regex.Replace(Regex.Replace(Map.Normalize(text).Replace("'", "").Replace("’", ""), @"[^\p{L}\p{N}]+", " "), " +", " ").Trim();
+        var words = Clean(text);
         if (words == ReportOrderTrigger.Order) return (new AgentOrder(true, null, currentStance), null);
 
         King? host = null;
+        Region? place = null;
         var travels = Travel.Matches(words);
         if (travels.Count > 0)
         {
             // "Niall's court" has lost its apostrophe by now, hence the "s".
-            host = travels.Select(t => words[(t.Index + t.Length)..] + " ")
+            var goal = travels.Select(t => words[(t.Index + t.Length)..] + " ")
                 .Select(rest => state.Entities.AllOf<King>()
-                    .SelectMany(k => NamesOf(k).Select(n => (King: k, Name: n)))
+                    .SelectMany(k => NamesOf(k).Select(n => (King: (King?)k, Place: k.Location, Name: n)))
+                    .Concat(state.Map.AllRegions.Select(r => (King: (King?)null, Place: r, Name: Clean(r.Name))))
+                    .Concat(state.Map.AllTuatha.Select(t => (King: (King?)null, Place: Map.SeatOf(t), Name: Clean(t.Name))))
                     .Where(x => rest.StartsWith(x.Name + " ") || rest.StartsWith(x.Name + "s "))
-                    .OrderByDescending(x => x.Name.Length)
-                    .Select(x => x.King).FirstOrDefault())
-                .FirstOrDefault(k => k != null);
-            if (host == null)
-                return (null, "I don't know that ruler. Name one from *show rulers*, e.g. *go to King Niall and listen*.");
+                    .OrderByDescending(x => x.Name.Length).ThenBy(x => x.King == null)
+                    .FirstOrDefault())
+                .FirstOrDefault(x => x.Place != null);
+            place = goal.Place;
+            host = goal.King ?? state.Entities.AllOf<King>().FirstOrDefault(k => k.Location == place);
+            if (place == null)
+                return (null, "I don't know that ruler or place. Name a ruler from *show rulers*, e.g. *go to King Niall and listen*, or a place in full, e.g. *wait at Uí Maine Thoir and intercept*.");
         }
 
         if (host?.FactionId == agent.FactionId || (host == null && Homeward.IsMatch(words)))
             return (new AgentOrder(false, null, Stance.Home), null);
+
+        if (place != null && host == null)
+            return agent.IsSpy
+                ? (new AgentOrder(false, null, Stance.Intercept, place), null)
+                : (null, $"No ruler sits at {place.Name}. A fili needs a court to visit, but a spy could lie in wait there.");
 
         var stance = FindManner(words, host);
         if (stance == Stance.Courtly && agent.IsSpy)
@@ -84,16 +94,18 @@ public record AgentOrder(bool ReportOnly, King? Host, Stance Stance)
         return null;
     }
 
+    private static string Clean(string s) =>
+        Regex.Replace(Map.Normalize(s).Replace("'", "").Replace("’", ""), @"[^\p{L}\p{N}]+", " ").Trim();
+
     private static IEnumerable<string> NamesOf(King king)
     {
-        static string Clean(string s) => Regex.Replace(Map.Normalize(s).Replace("'", "").Replace("’", ""), @"[^\p{L}\p{N}]+", " ").Trim();
         yield return Clean(king.Id);
         yield return Clean(king.FactionId);
         yield return Clean(king.Location.Name);
         if (king.Id.Split(' ', 2) is [_, var bare]) yield return Clean(bare);
     }
 
-    public string Describe() => ReportOnly ? "report" : Host == null ? "come home" :
+    public string Describe() => ReportOnly ? "report" : Place != null ? $"wait at {Place.Name} and intercept messengers" : Host == null ? "come home" :
         $"go to {Host.Id}'s seat at {Host.Location.Name} and " + Stance switch
         {
             Stance.Courtly => "keep to courtly business",

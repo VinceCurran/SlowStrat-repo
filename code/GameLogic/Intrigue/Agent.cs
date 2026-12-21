@@ -10,7 +10,8 @@ public enum Stance
     Courtly, // a fili's ordinary business: praise, news and good manners
     Listen,  // keep eyes and ears open
     Probe,   // ask questions, buy drinks, loosen tongues
-    Spy      // read letters, bribe servants
+    Spy,     // read letters, bribe servants, copy what messengers carry
+    Intercept // a spy lying in wait by a road, to copy what messengers carry
 }
 
 // Everything about an agent that changes. Logged whole each time, so the latest one wins on replay.
@@ -19,6 +20,8 @@ public record AgentState(
     string? PostedTo = null,              // the faction whose court they are sent to
     string Instructions = "",             // the ruler's own words, for the AI
     double PayPerDay = 0,                 // follows what the ruler last ordered, not where the agent is
+    string? PostedPlace = null,           // or the place where they lie in wait
+    string? OrderedPlace = null,
     string? OrderedTo = null,             // where the ruler last sent them, which may no longer be true
     Stance OrderedStance = Stance.Home,
     bool Expelled = false,                // sent away, and not home yet to say so
@@ -50,7 +53,7 @@ public class Agent : Entity
     {
         (true, Stance.Home) => 2,
         (true, Stance.Listen) => 3,
-        (true, Stance.Probe) => 4,
+        (true, Stance.Probe or Stance.Intercept) => 4,
         (true, _) => 5,
         (false, Stance.Home) => 1,
         (false, Stance.Probe) => 3,

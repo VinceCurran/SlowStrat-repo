@@ -35,7 +35,21 @@ public class MessengerArrivesEvent : GameEvent
     }
 }
 
-// An envoy or spy has spent another game-day at a rival's court.
+// A messenger rides through a place on the way to where they are bound.
+public class MessengerPassesEvent : GameEvent
+{
+    public string RegionName { get; }
+    public string TowardName { get; }
+
+    public MessengerPassesEvent(string messengerId, string regionName, string towardName, DateTime scheduledTime, string? id = null)
+        : base(messengerId, scheduledTime, id)
+    {
+        RegionName = regionName;
+        TowardName = towardName;
+    }
+}
+
+// An envoy or spy has spent another game-day at a rival's court, or lying in wait.
 public class AgentWorksEvent : GameEvent
 {
     public AgentWorksEvent(string agentId, DateTime scheduledTime, string? id = null)
