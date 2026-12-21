@@ -223,7 +223,8 @@ public partial class GameEngine
 
         var brief = new AgentBrief(agent.Id, agent.IsSpy, agent.Sheet, agent.State.Stance, agent.State.Instructions,
             king.Id, host.Id, host.FactionId, host.Location.ParentTuath?.Province.Name ?? "");
-        _counsel[agent.Id] = Task.Run(() => _mind.ConsiderAsync(brief));
+        var neededBy = agent.NextWork!.ScheduledTime;
+        _counsel[agent.Id] = Task.Run(() => _mind.ConsiderAsync(brief, neededBy));
     }
 
     // ── A day at court ───────────────────────────────────────────────────────

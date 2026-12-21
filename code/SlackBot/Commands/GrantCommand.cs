@@ -18,6 +18,8 @@ public class GrantCommand : ICommand
     public bool Matches(string text) =>
         text.StartsWith("grant", System.StringComparison.OrdinalIgnoreCase) || text.StartsWith("give ", System.StringComparison.OrdinalIgnoreCase);
 
+    public bool Fits(string text) => Form.IsMatch(text.Trim());
+
     public Task<string> ExecuteAsync(string userId, string text) =>
         Form.Match(text.Trim()) is { Success: true } m && double.TryParse(m.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var amount)
             ? _game.GrantAsync(userId, m.Groups[2].Value.Trim(), amount)

@@ -227,7 +227,7 @@ public partial class GameEngine
     {
         var reply = new NpcRepliesEvent(npc.Id, to.Id, _state.Clock.After(0.05));
         _state.Scheduler.Schedule(reply);
-        if (_npcMind != null) _thoughts[reply.Id] = Ask(Brief(npc, [], letter));
+        if (_npcMind != null) _thoughts[reply.Id] = Ask(Brief(npc, [], letter), reply.ScheduledTime);
     }
 
     private async Task HandleNpcRepliesAsync(NpcRepliesEvent e)
@@ -577,10 +577,10 @@ public partial class GameEngine
         if (_npcMind == null || !IsLiving(npc) || _state.KingOf(npc.FactionId) is not { } king) return;
         var options = Options(npc, king);
         var brief = Brief(npc, (options.Any(o => o.Must) ? options.Where(o => o.Must).Take(1) : options).Select(o => new NpcOption(o.Id, o.Description)).ToList(), null);
-        _thoughts[npc.Id] = Ask(brief);
+        _thoughts[npc.Id] = Ask(brief, npc.NextThought!.ScheduledTime);
     }
 
-    private Task<NpcCounsel?> Ask(NpcBrief brief) => Task.Run(() => _npcMind!.DecideAsync(brief));
+    private Task<NpcCounsel?> Ask(NpcBrief brief, DateTime neededBy) => Task.Run(() => _npcMind!.DecideAsync(brief, neededBy));
 
     private static NpcCounsel? Answer(Task<NpcCounsel?>? asked) => asked is { IsCompletedSuccessfully: true } ? asked.Result : null;
 

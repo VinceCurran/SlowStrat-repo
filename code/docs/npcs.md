@@ -17,7 +17,7 @@ Once a game-day, whether or not any player is online, each character:
 
 1. **Takes stock.** Has the king written? Is the king ruling at all? Was a plea answered? Favour towards the king goes up or down.
 2. **Works out what they could do.** This depends on where they are, their orders, their troubles and their friends.
-3. **Chooses.** With an Anthropic API key, Claude picks from that list and writes any letter in the character's own voice. Without one, the choice is a dice roll weighted by personality.
+3. **Chooses.** With an Anthropic API key, Claude picks from that list and writes any letter in the character's own voice. It is asked a game-day ahead, in batches with the other characters. Without one, the choice is a dice roll weighted by personality.
 
 They write to each other by messenger like everyone else, so their letters take time and can be intercepted.
 

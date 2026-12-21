@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using SlackStrategyGame.GameLogic;
 
@@ -5,6 +6,8 @@ namespace SlackStrategyGame.SlackBot.Commands;
 
 public class RecruitCommand : ICommand
 {
+    private static readonly Regex Form = new(@"^recruit\s+(?:general|fili|envoy|diplomat|poet|spy)\s+(?!called\b|named\b|to\b|for\b)\S", RegexOptions.IgnoreCase);
+
     private readonly GameEngine _game;
 
     private static readonly (string Word, EntityType Type)[] Agents =
@@ -21,6 +24,8 @@ public class RecruitCommand : ICommand
 
     public bool Matches(string text) =>
         text.StartsWith("recruit", System.StringComparison.OrdinalIgnoreCase);
+
+    public bool Fits(string text) => Form.IsMatch(text.Trim());
 
     public async Task<string> ExecuteAsync(string userId, string text)
     {

@@ -77,6 +77,14 @@ file sealed class MessageEventHandler : IEventHandler<MessageEvent>
 
         // Don't log the text: orders and letters are private.
         _logger.LogInformation("SlackBotService: received DM from {User}", slackEvent.User);
-        await _dispatcher.HandleAsync(slackEvent.User, text, slackEvent.Channel!);
+        // Reading plain English can take several seconds. Slack sends a message again if it isn't
+        // acknowledged within three, which would carry it out twice, so don't keep it waiting.
+        _ = HandleDirectMessageAsync(slackEvent.User, text, slackEvent.Channel!);
+    }
+
+    private async Task HandleDirectMessageAsync(string user, string text, string channel)
+    {
+        try { await _dispatcher.HandleAsync(user, text, channel); }
+        catch (Exception ex) { _logger.LogError(ex, "Could not handle a message from {User}", user); }
     }
 }

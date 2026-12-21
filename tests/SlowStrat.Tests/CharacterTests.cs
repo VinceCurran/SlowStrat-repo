@@ -304,7 +304,7 @@ public class CharacterTests
     private sealed class ScriptedMind : INpcMind
     {
         public readonly List<NpcBrief> Briefs = new();
-        public Task<NpcCounsel?> DecideAsync(NpcBrief brief)
+        public Task<NpcCounsel?> DecideAsync(NpcBrief brief, DateTime neededBy)
         {
             lock (Briefs) Briefs.Add(brief);
             var choice = brief.Options.FirstOrDefault(o => o.Id.StartsWith("write:"))?.Id ?? "treason";
