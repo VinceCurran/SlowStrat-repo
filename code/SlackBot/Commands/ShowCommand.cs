@@ -25,6 +25,9 @@ public class ShowCommand : ICommand
         "show general [name]         — the latest news of one general\n" +
         "show armies                 — list your armies\n" +
         "show army [name]            — the latest news of one army\n" +
+        "show agents                 — your filid and spies: where they are, their orders and their pay\n" +
+        "show agent [name]           — one fili or spy's character sheet and latest news\n" +
+        "show silver                 — your treasury, income and wages\n" +
         "show enemies                — rival generals and armies your people have seen, and where\n" +
         "show status                 — summary of your kingdom\n" +
         "show rulers                 — every ruler in the game and their seat\n" +
@@ -68,6 +71,15 @@ public class ShowCommand : ICommand
 
         if (sub.StartsWith("army ", System.StringComparison.OrdinalIgnoreCase))
             return ShowUnit(userId, EntityType.Army, "army", sub.Substring("army ".Length).Trim());
+
+        if (sub.ToLowerInvariant() is "agents" or "spies" or "envoys" or "filid" or "filis" or "diplomats")
+            return ShowAgents(userId);
+
+        foreach (var word in new[] { "agent", "spy", "fili", "envoy", "diplomat" })
+            if (TryArg(sub, word, out var agentName)) return ShowAgent(userId, agentName);
+
+        if (sub.ToLowerInvariant() is "silver" or "treasury" or "money")
+            return ShowSilver(userId);
 
         if (sub.Equals("rulers", System.StringComparison.OrdinalIgnoreCase) ||
             sub.Equals("kings", System.StringComparison.OrdinalIgnoreCase))
@@ -194,6 +206,56 @@ public class ShowCommand : ICommand
                (type == EntityType.General ? $"_For fresh news: order {unit.SubjectId} to report_" : "");
     }
 
+    // Orders and pay are what the player last asked for. Whether an agent is still alive to carry
+    // them out is not something to give away here.
+    private string ShowAgents(string userId)
+    {
+        if (GetKing(userId) is not { } king) return NotJoined;
+        var viewer = MapViewer.For(_state, userId);
+        var lines = viewer.OwnForces
+            .Where(s => s.SubjectType is EntityType.Envoy or EntityType.Spy)
+            .Select(s => (Seen: s, Agent: _state.Entities.Get<Agent>(s.SubjectId)))
+            .Where(x => x.Agent != null)
+            .Select(x => $"{MapRenderer.Line(x.Seen, viewer)}\n   Orders: {Orders(x.Agent!)}. {x.Agent!.State.PayPerDay:0} oz a game-day.")
+            .ToList();
+        return lines.Count == 0
+            ? $"You have no filid or spies. Hire one with *recruit fili [name]* ({Agent.HireCost(EntityType.Envoy):0} oz of silver) or *recruit spy [name]* ({Agent.HireCost(EntityType.Spy):0} oz)."
+            : "Your agents, by their last reports:\n" + string.Join("\n", lines) + "\n\n" + SilverLine(king);
+    }
+
+    private string ShowAgent(string userId, string name)
+    {
+        if (GetKing(userId) == null) return NotJoined;
+        if (name.Length == 0) return ShowAgents(userId);
+        var viewer = MapViewer.For(_state, userId);
+        var seen = MapViewer.Find(viewer.OwnForces.Where(s => s.SubjectType is EntityType.Envoy or EntityType.Spy), name);
+        if (seen == null || _state.Entities.Get<Agent>(seen.SubjectId) is not { } agent) return $"No fili or spy of yours is called '{name}'.";
+
+        return $"*{agent.Id}*\n{agent.Sheet.Describe()}\n" +
+               $"Last reported at: {seen.RegionName}\n" +
+               $"News: {viewer.News(seen)}\n" +
+               $"Orders: {Orders(agent)}\n" +
+               $"Pay: {agent.State.PayPerDay:0} oz of silver a game-day";
+    }
+
+    private string Orders(Agent agent) =>
+        agent.State.OrderedTo is { } to && _state.KingOf(to) is { } host
+            ? new AgentOrder(false, host, agent.State.OrderedStance).Describe()
+            : agent.IsSpy ? "at home, hunting enemy spies" : "at home";
+
+    private string ShowSilver(string userId) =>
+        GetKing(userId) is { } king
+            ? SilverLine(king) + $"\nEach tricha cét you hold pays {Treasuries.RentPerTrichaCet:0.#} oz a game-day. Agents stop work when the silver runs out."
+            : NotJoined;
+
+    private string SilverLine(King king)
+    {
+        var (income, wages) = (_state.Silver.Income(king.FactionId), _state.Silver.Wages(king.FactionId));
+        var balance = _state.Silver.Balance(king.FactionId);
+        return $"Silver: {balance:0.#} oz. Income {income:0.#}, wages {wages:0.#} a game-day" +
+               (wages > income ? $": gone in {balance / (wages - income):0.#} game-days." : ".");
+    }
+
     private string ShowRivals(string userId)
     {
         if (GetKing(userId) == null) return NotJoined;
@@ -233,6 +295,7 @@ public class ShowCommand : ICommand
         return $"*{king.FactionId}*\n" +
                $"Generals: {generals}\n" +
                $"Armies:   {armies}\n" +
-               $"Tuatha:   {ownedTuatha}/{totalTuatha}";
+               $"Tuatha:   {ownedTuatha}/{totalTuatha}\n" +
+               SilverLine(king);
     }
 }
