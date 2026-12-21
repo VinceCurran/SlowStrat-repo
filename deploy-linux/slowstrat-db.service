@@ -1,3 +1,4 @@
+# The ExecStart/ExecStop command placeholder is replaced by install.sh with "docker compose" or "docker-compose".
 [Unit]
 Description=SlowStrat Postgres (docker compose)
 Requires=docker.service
@@ -9,8 +10,8 @@ Type=oneshot
 RemainAfterExit=yes
 WorkingDirectory=/opt/slowstrat/deploy
 EnvironmentFile=/etc/slowstrat/slowstrat.env
-ExecStart=/usr/bin/docker compose --env-file /etc/slowstrat/slowstrat.env up -d --wait
-ExecStop=/usr/bin/docker compose --env-file /etc/slowstrat/slowstrat.env stop
+ExecStart=@COMPOSE@ --env-file /etc/slowstrat/slowstrat.env up -d --wait
+ExecStop=@COMPOSE@ --env-file /etc/slowstrat/slowstrat.env stop
 TimeoutStartSec=180
 
 [Install]

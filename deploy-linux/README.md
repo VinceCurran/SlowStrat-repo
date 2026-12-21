@@ -12,9 +12,26 @@ systemd
 
 ## Requirements
 
-- A systemd-based distro (Ubuntu 24.04, Debian 12, Fedora, ...)
-- .NET 9 SDK (to build) — https://learn.microsoft.com/dotnet/core/install/linux
-- Docker Engine with the compose plugin (`docker compose version` works)
+- A systemd-based distro. Tested targets: Ubuntu 24.04 and Fedora (SELinux enforcing is fine).
+- .NET SDK 9 or newer, to build. The app is published self-contained, so the host needs no .NET runtime.
+- Docker with Compose v2 (`docker compose` plugin or the `docker-compose` v2 binary).
+
+Fedora:
+
+```bash
+sudo dnf install -y moby-engine docker-compose git dotnet-sdk-10.0   # or dotnet-sdk-9.0
+sudo systemctl enable --now docker
+```
+
+Ubuntu 24.04:
+
+```bash
+sudo apt install -y docker.io docker-compose-v2 git software-properties-common
+sudo systemctl enable --now docker
+sudo add-apt-repository -y ppa:dotnet/backports && sudo apt install -y dotnet-sdk-9.0
+```
+
+Install .NET system-wide (as above), not just in `~/.dotnet`, because the script runs under `sudo`.
 
 ## Install
 
@@ -27,7 +44,7 @@ sudo ./deploy-linux/install.sh
 The first run:
 
 1. Creates a `slowstrat` system user.
-2. Publishes the app to `/opt/slowstrat/app`.
+2. Publishes the app (self-contained) to `/opt/slowstrat/app`.
 3. Copies `docker-compose.yml` to `/opt/slowstrat/deploy`.
 4. Creates `/etc/slowstrat/slowstrat.env` from `slowstrat.env.example`, with a random database password already filled in.
 5. Installs and enables both systemd units.
