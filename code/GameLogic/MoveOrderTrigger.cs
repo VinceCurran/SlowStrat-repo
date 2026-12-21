@@ -16,6 +16,10 @@ public class MoveOrderTrigger : ITrigger
         var general = state.Entities.Get<General>(arrives.TargetEntityId);
         if (general == null) return;
 
+        // Generals only obey their own faction; a rival's letter is ignored.
+        var issuer = state.Entities.Get(arrives.Message.SenderId);
+        if (issuer == null || issuer.FactionId != general.FactionId) return;
+
         var destination = arrives.Message.Content["move to ".Length..].Trim();
         var destRegion = state.Map.GetRegion(destination);
         if (destRegion == null) return;

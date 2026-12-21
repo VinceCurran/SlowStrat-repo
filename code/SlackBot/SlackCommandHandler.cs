@@ -19,6 +19,23 @@ public class CommandDispatcher
         _commands = commands.Append(help);
     }
 
+    public bool IsCommand(string text)
+    {
+        var normalized = text.TrimStart('/').Trim();
+        return _commands.Any(c => c.Matches(normalized));
+    }
+
+    // Someone typed a command in a shared channel. Tell only them, and don't run it.
+    public async Task RedirectToDmAsync(string userId, string channel)
+    {
+        await _slack.Chat.PostEphemeral(userId, new SlackMessage
+        {
+            Channel = channel,
+            Text = "SlowStrat is played in private. Send your commands to me in a direct message, " +
+                   "so your rivals can't see them. Nothing typed here was carried out."
+        });
+    }
+
     public async Task HandleAsync(string userId, string text, string channel)
     {
         var normalized = text.TrimStart('/').Trim();
