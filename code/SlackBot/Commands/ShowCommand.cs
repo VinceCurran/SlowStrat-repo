@@ -22,7 +22,7 @@ public class ShowCommand : ICommand
         "show tc [place]             — one tricha cét and every road out of it, with travel days\n" +
         "show route to [place]       — fastest way from your seat; or show route [from] to [place]\n" +
         "show generals               — list your generals and where they last reported from\n" +
-        "show general [name]         — the latest news of one general\n" +
+        "show general [name]         — one general's character sheet and latest news\n" +
         "show armies                 — list your armies\n" +
         "show army [name]            — the latest news of one army\n" +
         "show agents                 — your filid and spies: where they are, their orders and their pay\n" +
@@ -199,6 +199,7 @@ public class ShowCommand : ICommand
         if (unit == null) return $"No {noun} of yours matches '{name}'.";
 
         return $"*{unit.SubjectId}*\n" +
+               (_state.Entities.Get<General>(unit.SubjectId) is { } general ? general.Sheet.Describe() + "\n" : "") +
                $"Last reported at: {unit.RegionName}\n" +
                $"News: {viewer.News(unit)}\n" +
                (type == EntityType.Army ? $"Size: {unit.Size}\n" : "") +
@@ -239,9 +240,11 @@ public class ShowCommand : ICommand
     }
 
     private string Orders(Agent agent) =>
-        agent.State.OrderedTo is { } to && _state.KingOf(to) is { } host
+        agent.State.OrderedPlace is { } place
+            ? new AgentOrder(false, null, Stance.Embedded, _state.Map.GetRegion(place)).Describe()
+        : agent.State.OrderedTo is { } to && _state.KingOf(to) is { } host
             ? new AgentOrder(false, host, agent.State.OrderedStance).Describe()
-            : agent.IsSpy ? "at home, hunting enemy spies" : "at home";
+            : agent.IsSpy ? "at home, rooting out enemy spies" : "at home";
 
     private string ShowSilver(string userId) =>
         GetKing(userId) is { } king

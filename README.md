@@ -34,6 +34,7 @@ join Aodh                                   claim a free kingdom and become King
 recruit general Conall                      raise a general at your seat
 order General Conall to move to Uí Maine    send your general an order by messenger
 order General Conall to report              have a general write back with where they are and who they see
+order General Conall to intercept messengers at Uí Maine   stop messengers by force, an act of aggression
 show map                                    who holds what, and where your people were last reported
 show enemies                                rival units your people have seen, where and how long ago
 show tc Ui Maine Thoir                      one place and every road out of it, with travel days
@@ -41,6 +42,7 @@ show route to Clann Cholmain                fastest way there from your seat, le
 recruit fili Dallán                         hire a poet as your envoy (15 oz of silver)
 recruit spy Dub                             hire a spy (20 oz of silver)
 order Fili Dallán to go to King Niall and listen   send them to a rival's seat, and say how bold to be
+order Spy Dub to embed in Uí Maine           have a spy live in a settlement and intercept messengers
 show agents                                 your filid and spies, their orders and their pay
 show agent Dallán                           one agent's character sheet
 show silver                                 treasury, income and wages
@@ -73,22 +75,44 @@ You never see where units really are, not even your own. Everything the bot show
 Two kinds of agent gather intelligence at a rival's seat. Orders and reports travel by messenger like everything else.
 
 - A **fili** (plural *filid*) is a poet, received openly at any court. If caught prying they are sent home, and that ruler never receives them again.
-- A **spy** goes unseen, on the road and at court. If caught they are killed, and may give up your name first. You only hear once the news has travelled home.
-- A spy **at home** hunts for enemy agents at your seat, and makes catching them about twice as likely.
+- A **spy** lives unseen among the people of a ruler's seat, or of the chief settlement of any tuath. They can't work in open country. If caught they are killed, and may give up your name first. You only hear once the news has travelled home.
+- A spy **at home** is your counter-intelligence, rooting out enemy agents at your seat.
 
-How bold they are is part of the order. Each step also turns up everything in the steps above it.
+How bold they are is part of the order. Each step at a court also turns up everything in the steps above it.
 
-| Manner | What they can learn | Fili's pay | Spy's pay |
+| Order | What they can learn | Fili's pay | Spy's pay |
 |---|---|---|---|
-| at home | nothing; a spy guards your seat | 1 oz | 2 oz |
+| at home | nothing; a spy roots out enemy agents | 1 oz | 2 oz |
 | `courtly` | how rich the court looks, which other filid are there | 2 oz, no risk | |
 | `listen` | where that ruler's own generals and armies last reported from, and where they are bound | 2 oz | 3 oz |
 | `probe` | the size of the treasury, and which rival units that ruler knows about | 3 oz | 4 oz |
-| `spy` | letters that ruler sent or received in the last 5 game-days, and where their agents are | 5 oz | 5 oz |
+| `spy` | letters that ruler sent or received in the last 5 game-days, where their agents are, and whatever messengers carry through | 5 oz | 5 oz |
+| `embed in [settlement]` | whatever messengers carry through, and which rival units come and go | | 4 oz |
 
 Pay is per game-day. You start with 40 oz of silver and get 1 oz a game-day for each tricha cét you hold. Agents stop work when you run out. An agent only learns what the court knows, so their news can be old or incomplete.
 
-**Character sheets.** Each agent has Eloquence, Guile, Wits and Loyalty (1 to 10) and a short background. The stats drive the daily dice. Agents do better in the province that fostered them.
+**Character sheets.** Generals, filid, spies and messengers all have a written background and four attributes from 1 to 10:
+
+| Attribute | What it does |
+|---|---|
+| Charisma | Gets a fili's hosts talking. Helps any agent pass unsuspected, and a spy hunter find informers. |
+| Intelligence | Learns more at court and gets at more messages. Matters most for rooting out spies. A sharp general at your seat helps too, and a sharp messenger is likelier to notice someone at their satchel. |
+| Guile | Learns secrets, gets at messages and avoids being caught. |
+| Loyalty | Keeps a captured spy from naming you. |
+
+Agents also learn more in the province that fostered them.
+
+**Rooting out spies.** Each game-day your hunters' attributes are set against those of each enemy agent at your seat. A near miss brings you a warning, and makes that agent easier to catch from then on.
+
+**Intercepted messages.** Messengers ride through each place on their way, carrying letters, orders or reports. A rival's spy embedded in one of those places may copy what they carry and send it to their ruler, along with any sightings it held. The original still arrives. Sometimes the messenger notices, and the ruler who receives the message is warned. The copy travels by messenger as well, so another ruler's spy can intercept that in turn. Words spoken at the same place, such as orders to someone at your seat, can't be intercepted.
+
+**Stopping messengers by force.** A general can hold a place on the road and seize messages there: `order General Conall to intercept messengers at Uí Maine`. That stops every rival's messengers. Add `from King Niall` to stop only King Niall's, and use `let messengers pass` or a new march order to end it.
+
+- The message is taken and never arrives. Your general sends its contents home to you.
+- It is an open act of aggression. The messenger is let go and rides home to tell their ruler which of your units did it, which that ruler may take as an act of war. The ruler who was meant to get the message isn't told.
+- The odds set the general's Intelligence and Guile against the messenger's Intelligence. A messenger who gets away delivers the message with a warning of who chased them.
+
+The game doesn't track war and peace, so what happens next is up to the players.
 
 **Claude reads the sheet (optional).** With `ANTHROPIC_API_KEY` set, Claude reads the background and your exact orders once a game-day for each agent at a court. It moves the odds up or down a little and writes the opening line of their reports. The game still decides what they learn, and Claude is never told any secrets. `AgentModel` picks the model (default `claude-opus-5-6`). Orders and character sheets go to Anthropic. The game works without a key.
 
@@ -199,6 +223,7 @@ Or via environment variable in Kubernetes:
 | `EntityRegistered` | Entity added to the game (king, general, messenger, fili, spy) | Re-creates entity in registry |
 | `MessengerArrived` | Messenger delivered their message | Updates messenger's location |
 | `EntityArrived` | General/army completed a leg of a march | Updates entity's location |
+| `MessageCopied` | A spy read a messenger's message on the road | Marks who has copied it and whether the messenger noticed |
 | `AgentChanged` | A fili or spy got orders, was caught, or learned something | Replaces that agent's state |
 | `AgentGone` | An agent was dismissed, or word of their death got home | Removes the agent |
 | `SilverSettled` | Silver was spent, or wages changed | Sets a kingdom's balance at that moment |

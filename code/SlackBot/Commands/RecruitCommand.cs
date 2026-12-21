@@ -17,7 +17,7 @@ public class RecruitCommand : ICommand
 
     public string Help => "recruit general [name]  — raise your general\n  e.g. recruit general Aodh\n" +
         "recruit fili [name]  — hire a poet to serve as your envoy at rival courts\n" +
-        "recruit spy [name]  — hire a spy, to send out or to hunt enemy spies at home";
+        "recruit spy [name]  — hire a spy, to embed at a court or settlement, or to root out enemy spies at home";
 
     public bool Matches(string text) =>
         text.StartsWith("recruit", System.StringComparison.OrdinalIgnoreCase);

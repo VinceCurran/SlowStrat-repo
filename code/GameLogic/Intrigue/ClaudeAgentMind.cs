@@ -95,7 +95,7 @@ public class ClaudeAgentMind : IAgentMind
     public static string Describe(AgentBrief b) =>
         $"""
         Name: {b.AgentId}, {(b.IsSpy ? "a spy" : "a fili")} serving {b.Ruler}
-        Eloquence {b.Sheet.Eloquence}, Guile {b.Sheet.Guile}, Wits {b.Sheet.Wits}, Loyalty {b.Sheet.Loyalty} (each 1 to 10)
+        Charisma {b.Sheet.Charisma}, Guile {b.Sheet.Guile}, Intelligence {b.Sheet.Intelligence}, Loyalty {b.Sheet.Loyalty} (each 1 to 10)
         Background: {b.Sheet.Background}
         Posted to: the seat of {b.Host} of {b.HostKingdom}, in {b.HostProvince}
         Manner: {b.Stance}

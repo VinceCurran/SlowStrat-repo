@@ -21,6 +21,6 @@ public class ReportOrderTrigger : ITrigger
         FieldReport.Send(state, general, general.March is { } leg
             ? $"I am on the road from {general.Location.Name} to {leg.DestinationRegionName}" +
               (leg.IsLastLeg ? "." : $", bound for {leg.FinalDestinationName}.")
-            : $"I am at {general.Location.Name}, awaiting your orders.");
+            : $"I am at {general.Location.Name}, {(general.Blockade == null ? "awaiting your orders" : "stopping messengers on the road")}.");
     }
 }
