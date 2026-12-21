@@ -3,14 +3,14 @@ using SlackStrategyGame.GameLogic;
 
 namespace SlackStrategyGame.SlackBot.Commands;
 
-// The only way players talk to each other: a letter carried by a messenger who has to ride there.
+// The only way players talk to each other, or to their own people: a letter carried by a messenger who has to ride there.
 public class SendCommand : ICommand
 {
     private readonly GameEngine _game;
 
     public SendCommand(GameEngine game) => _game = game;
 
-    public string Help => "send [ruler]: [message]  — send a messenger to another ruler\n  e.g. send King Niall: Shall we march on Leinster together?";
+    public string Help => "send [name]: [message]  — send a letter to another ruler, or to one of your own people\n  e.g. send King Niall: Shall we march on Leinster together?\n  e.g. send Lord Cathal: I have heard your complaint, and I rule for you";
 
     public bool Matches(string text) =>
         text.StartsWith("send ", System.StringComparison.OrdinalIgnoreCase);

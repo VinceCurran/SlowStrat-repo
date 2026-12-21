@@ -8,10 +8,11 @@ public static class Courier
     // Puts a messenger on the road to where the recipient is believed to be. If they have moved on
     // by then, GameEngine sends the messenger after them. Returns the days to that first place.
     public static double Send(GameState state, Entity from, Entity to, Region believedAt, string content,
-        IReadOnlyList<Sighting>? report = null, IReadOnlyList<string>? lineage = null)
+        IReadOnlyList<Sighting>? report = null, IReadOnlyList<string>? lineage = null,
+        Purpose purpose = Purpose.None, double silver = 0)
     {
         var days = state.Map.ShortestTravelTime(from.Location, believedAt) ?? 1.0;
-        var message = new Message(from.Id, to.Id, content, state.Clock.Now, report: report, lineage: lineage);
+        var message = new Message(from.Id, to.Id, content, state.Clock.Now, report: report, lineage: lineage, purpose: purpose, silver: silver);
         var messenger = new Messenger(Guid.NewGuid().ToString(), from.FactionId, from.Location, message, to.Id);
 
         state.Entities.Spawn(messenger);

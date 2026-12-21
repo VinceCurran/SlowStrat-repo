@@ -2,7 +2,7 @@ using System;
 
 namespace SlackStrategyGame.GameLogic;
 
-// Fires on a General when they receive a "move to [destination]" message.
+// Fires on a general or lord when they receive a "move to [destination]" message.
 // Starts the march and reports back to the king.
 public class MoveOrderTrigger : ITrigger
 {
@@ -15,10 +15,10 @@ public class MoveOrderTrigger : ITrigger
     public void Handle(GameEvent gameEvent, GameState state)
     {
         var arrives = (MessengerArrivesEvent)gameEvent;
-        var general = state.Entities.Get<General>(arrives.TargetEntityId);
+        var general = state.Entities.Get<Npc>(arrives.TargetEntityId);
         if (general == null) return;
 
-        // Generals only obey their own faction; a rival's letter is ignored.
+        // They only obey their own faction; a rival's letter is ignored.
         var issuer = state.Entities.Get(arrives.Message.SenderId);
         if (issuer == null || issuer.FactionId != general.FactionId) return;
 

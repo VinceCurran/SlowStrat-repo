@@ -25,9 +25,10 @@ public partial class GameEngine
     private static readonly Regex RulerName = new(@"^[\p{L}][\p{L}' -]{0,23}$");
 
     public GameEngine(GameState state, IGameNotifier notifier, IEventStore eventStore,
-        IAgentMind? mind = null, Random? dice = null)
+        IAgentMind? mind = null, Random? dice = null, INpcMind? npcMind = null)
     {
         _mind = mind;
+        _npcMind = npcMind;
         _dice = dice ?? Random.Shared;
         _state = state;
         _notifier = notifier;
@@ -84,6 +85,7 @@ public partial class GameEngine
             agent.NextWork = work;
             AskCounsel(agent);
         }
+        await WakeNpcsAsync(restored);
         await PersistChangesAsync();
     }
 
@@ -110,6 +112,8 @@ public partial class GameEngine
                 return "Ruler names must start with a letter, use only letters, spaces, hyphens or apostrophes, and be at most 24 characters.";
 
             var kingId = $"King {name}";
+            if (_state.Deposed.ContainsKey(kingId))
+                return $"The name of {kingId} still belongs to a ruler who was overthrown. Choose another.";
             if (_state.Entities.Get(kingId) != null || FindKing(kingId) != null)
                 return $"There is already a ruler called {kingId}. Choose another name.";
 
@@ -124,9 +128,14 @@ public partial class GameEngine
             _state.Silver.Set(king.FactionId, Treasuries.Opening, _state.Clock.Now);
             await LogEntityRegisteredAsync(king);
             await AnnounceArrivalAsync(king);
+            await ActedAsync(king);
+            var lords = await GrantHoldingsAsync(king);
+            await PersistChangesAsync();
 
             return $"You are now *{kingId}* of *{homeland.Name}* in {homeland.Province.Name}, seated at {seat.Name}.\n" +
                    "Everything you send me here is private. Other rulers only hear from you through messengers.\n" +
+                   (lords.Count == 0 ? "" : $"Holding land for you: {string.Join(", ", lords.Select(l => $"{l.Id} at {l.Holding.Name}"))}. " +
+                       "They have minds of their own. Write to them with *send [name]: [message]*, and don't leave them without word for long.\n") +
                    "Next: *recruit general [name]*, then *show rulers* to see who else is playing.";
         }
         finally { _gate.Release(); }
@@ -151,11 +160,21 @@ public partial class GameEngine
             // The king can only go by the last report, so every estimate here does too.
             var believedAt = LastKnownRegion(king, recipient);
 
+            var (inquiry, unknown) = ReadReportOn(king, recipient, content);
+            if (unknown != null) return unknown;
+            if (inquiry != null && recipient is Npc)
+            {
+                var ride = await SendMessengerAsync(king, recipient, believedAt, inquiry);
+                return $"The messenger should reach {recipient.Id} at {believedAt.Name} in {ride:F1} game-days. Their answer will only be as good as their judgment, and their honesty.";
+            }
+
             if (recipient is Agent agent) return await DispatchAgentOrderAsync(king, agent, believedAt, content);
 
             // Check a march order now, so a misspelt place fails here rather than silently in the field,
             // and write the place's full name into the order.
             string? marchNote = null;
+            if (ComeToCourt.IsMatch(content.Trim())) content = MoveOrderTrigger.Prefix +
+                (recipient is Lord vassal && GoHome.IsMatch(content.Trim()) ? vassal.Holding : king.Location).Name;
             if (content.StartsWith(MoveOrderTrigger.Prefix, StringComparison.OrdinalIgnoreCase))
             {
                 var place = content[MoveOrderTrigger.Prefix.Length..].Trim();
@@ -178,6 +197,7 @@ public partial class GameEngine
                 if (error != null) return error;
                 if (blockade != null)
                 {
+                    if (recipient is Lord) return "Lords don't hold the roads for you. Order a general to do that.";
                     if (blockade.Place != null && _state.Map.ShortestPath(believedAt, blockade.Place) == null)
                         return $"There's no way from {believedAt.Name} to {blockade.Place.Name}.";
                     content = blockade.Describe();
@@ -205,11 +225,17 @@ public partial class GameEngine
             if (content.Length > 1000) return "That letter is too long for one messenger (max 1000 characters).";
 
             var recipient = FindKing(recipientName);
+            if (recipient == null && FindUnitOf(king, recipientName) is Npc servant)
+            {
+                var seenAt = LastKnownRegion(king, servant);
+                var ride = await SendMessengerAsync(king, servant, seenAt, content, Purpose.Letter);
+                return $"Your messenger rides for {servant.Id}, last reported at {seenAt.Name}, and should arrive in {ride:F1} game-days.";
+            }
             if (recipient == null)
-                return $"No ruler called '{recipientName}'. Type *show rulers* to see who is playing.";
+                return $"No ruler called '{recipientName}', and nobody of that name serves you. Type *show rulers* to see who is playing, or *show court* for your own people.";
             if (recipient == king) return "You can't send a messenger to yourself.";
 
-            var days = await SendMessengerAsync(king, recipient, recipient.Location, content);
+            var days = await SendMessengerAsync(king, recipient, recipient.Location, content, Purpose.Letter);
             return $"Your messenger rides for {recipient.Id} of {recipient.FactionId}, and should arrive in {days:F1} game-days.";
         }
         finally { _gate.Release(); }
@@ -217,9 +243,11 @@ public partial class GameEngine
 
     private const string NotJoined = "You don't rule a kingdom yet. Type *join [name]* to claim one.";
 
-    private async Task<double> SendMessengerAsync(King king, Entity recipient, Region believedAt, string content)
+    private async Task<double> SendMessengerAsync(King king, Entity recipient, Region believedAt, string content,
+        Purpose purpose = Purpose.None, double silver = 0)
     {
-        var days = Courier.Send(_state, king, recipient, believedAt, content);
+        await ActedAsync(king);
+        var days = Courier.Send(_state, king, recipient, believedAt, content, purpose: purpose, silver: silver);
         await PersistChangesAsync();
         return days;
     }
@@ -317,6 +345,15 @@ public partial class GameEngine
                 case AgentWorksEvent e:
                     await HandleAgentWorksAsync(e);
                     break;
+                case NpcThinksEvent e:
+                    await HandleNpcThinksAsync(e);
+                    break;
+                case NpcRepliesEvent e:
+                    await HandleNpcRepliesAsync(e);
+                    break;
+                case RebellionEvent e:
+                    await HandleRebellionAsync(e);
+                    break;
                 case AgentLostNewsEvent e:
                     await HandleAgentLostNewsAsync(e);
                     break;
@@ -330,7 +367,7 @@ public partial class GameEngine
         var messenger = _state.Entities.Get<Messenger>(e.MessengerId);
         if (messenger == null || !messenger.IsAlive) return;
 
-        var recipient = _state.Entities.Get(e.TargetEntityId);
+        var recipient = _state.Addressee(e.TargetEntityId);
         if (recipient == null || recipient is Agent { State.Caught: true }) return;
 
         // Not where they were said to be: ask around and ride after them.
@@ -346,14 +383,20 @@ public partial class GameEngine
         }
 
         messenger.Location = recipient.Location;
-        await LogAsync("MessengerArrived", new { e.MessengerId, RecipientId = e.TargetEntityId });
+        await LogAsync("MessengerArrived", new { e.MessengerId, RecipientId = recipient.Id });
 
         // Fire triggers — triggers may schedule new events via state.Scheduler
         // We intercept scheduler additions to also persist them
         var wasStanding = recipient.March == null;
-        recipient.HandleEvent(e, _state);
-        if (recipient is Agent agent) await ObeyAsync(agent, e.Message);
-        else await ObeyBlockadeOrderAsync(recipient, e.Message);
+        if (recipient is Npc npc) await HearAsync(npc, e.Message);
+        // Rebels no longer take orders, and a letter is not an order.
+        if (e.Message.Purpose == Purpose.None && recipient is not Npc { Mind.Stage: PlotStage.Risen }
+            && !(recipient is Npc asked && AnswerInquiry(asked, e.Message)))
+        {
+            recipient.HandleEvent(e, _state);
+            if (recipient is Agent agent) await ObeyAsync(agent, e.Message);
+            else await ObeyBlockadeOrderAsync(recipient, e.Message);
+        }
         await PersistChangesAsync();
 
         if (wasStanding && recipient.March != null)
@@ -364,6 +407,8 @@ public partial class GameEngine
             if (e.Message.Report != null)
                 await LearnAsync(king.FactionId, e.Message.Report);
 
+            if (e.Message.Silver > 0) await SettleSilverAsync(king.FactionId, e.Message.Silver);
+
             var sender = _state.Entities.Get(e.Message.SenderId);
             var from = sender is King sk ? $"{sk.Id} of {sk.FactionId}" : sender is Messenger ? "your own messenger, turned back on the road" : e.Message.SenderId;
             var age = _state.Clock.DaysBetween(e.Message.SentAt, _state.Clock.Now);
@@ -371,7 +416,8 @@ public partial class GameEngine
             var tampered = messenger.TamperedAt == null ? ""
                 : $"\n:warning: _The messenger thinks someone went through their satchel at {messenger.TamperedAt}._";
             if (messenger.ChasedBy != null) tampered += $"\n:crossed_swords: _The messenger got away from {messenger.ChasedBy}, who tried to stop them by force._";
-            var replyHint = sender is King ? $"\n_Reply with: send {sender.Id}: [your message]_" : "";
+            if (e.Message.Silver > 0) tampered += $"\n:moneybag: They bring you {e.Message.Silver:0.#} oz of silver.";
+            var replyHint = sender is King || (sender is Npc && e.Message.Purpose != Purpose.None) ? $"\n_Reply with: send {sender.Id}: [your message]_" : "";
             await NotifyAsync(king, $":scroll: A messenger arrives from *{from}*{sent}:\n>{e.Message.Content.Replace("\n", "\n>")}{tampered}{replyHint}");
         }
     }
@@ -390,11 +436,18 @@ public partial class GameEngine
             March.ScheduleNextLeg(_state, unit, final);
 
         unit.HandleEvent(e, _state);
+        if (unit is Npc npc && unit.March == null) await ReachedAsync(npc);
 
         // The king hears nothing until a messenger gets home. Units write when they finish a march,
         // when they run into a rival, and when they pass the king's own seat.
         var company = FieldReport.Company(_state, unit);
-        if (unit.March == null)
+        if (unit is Npc { Mind.Stage: PlotStage.Risen })
+        {
+            // Rebels don't report to the king they have come to depose, but the king can see their camp.
+            if (_state.KingOf(unit.FactionId) is { } besieged && besieged.Location == region)
+                await LearnAsync(besieged.FactionId, [FieldReport.See(_state, unit, besieged)]);
+        }
+        else if (unit.March == null)
             FieldReport.Send(_state, unit, $"I have arrived at {region.Name}. {LandNote(unit, region)}" +
                 (unit.Blockade is { } b && b.RegionName == region.Name ? $" We will stop {Whose(b)} messengers here." : ""));
         else if (company.Any(o => o.FactionId != unit.FactionId || o is King))
@@ -467,7 +520,7 @@ public partial class GameEngine
     // Notifications go only to the king's own private DM, never to a channel.
     private async Task NotifyAsync(King king, string message)
     {
-        if (string.IsNullOrEmpty(king.SlackUserId) || king.SlackUserId == NoPlayer) return;
+        if (!king.IsPlayer) return;
         await _notifier.NotifyAsync(king.SlackUserId, message);
     }
 
@@ -476,7 +529,11 @@ public partial class GameEngine
     private async Task PersistChangesAsync()
     {
         foreach (var entity in _state.Entities.TakeSpawned())
+        {
             await LogEntityRegisteredAsync(entity);
+            if (entity is Messenger { Payload: var m } && _state.Entities.Get(m.SenderId) is Npc writer)
+                await RememberAsync(writer, $"I wrote to {m.RecipientId}{(m.Silver > 0 ? $", with {m.Silver:0.#} oz of silver" : "")}: \"{Excerpt(m.Content)}\"", m.RecipientId);
+        }
         foreach (var pending in _state.Scheduler.UnpersistedEvents())
             await _eventStore.SavePendingAsync(ToPendingEvent(pending));
         foreach (var cancelled in _state.Scheduler.CancelledEvents())
@@ -506,6 +563,7 @@ public partial class GameEngine
                 {
                     "King"      => new King(r.Id, r.FactionId, location, r.SlackUserId!),
                     "General"   => new General(r.Id, r.FactionId, location, r.Sheet),
+                    "Lord"      => new Lord(r.Id, r.FactionId, location, r.Sheet!),
                     "Army"      => new Army(r.Id, r.FactionId, location, r.Size),
                     "Messenger" => new Messenger(r.Id, r.FactionId, location,
                                       new Message(r.MessageSenderId!, r.MessageRecipientId!,
@@ -517,6 +575,7 @@ public partial class GameEngine
                 };
                 _state.Entities.Register(entity);
                 RecordFirstPosition(entity, stored.OccurredAt);
+                if (entity is Lord) _hasHadLords.Add(entity.FactionId);
                 if (entity is King replayedKing)
                 {
                     ClaimHomeland(replayedKing);
@@ -588,6 +647,36 @@ public partial class GameEngine
                 if (_state.Entities.Get<Messenger>(r.MessengerId) is { } chased) chased.ChasedBy = r.By;
                 break;
             }
+            case "NpcChanged":
+            {
+                var r = JsonSerializer.Deserialize<NpcChangedPayload>(stored.Payload, JsonOptions)!;
+                if (_state.Entities.Get<Npc>(r.Id) is { } npc) npc.Mind = r.State;
+                break;
+            }
+            case "NpcRemembers":
+            {
+                var r = JsonSerializer.Deserialize<NpcRemembersPayload>(stored.Payload, JsonOptions)!;
+                _state.Entities.Get<Npc>(r.Id)?.Record.Add(r.Memory);
+                break;
+            }
+            case "NpcGone":
+            {
+                var r = JsonSerializer.Deserialize<NpcGonePayload>(stored.Payload, JsonOptions)!;
+                if (_state.Entities.Get<Npc>(r.Id) is { } npc) ForgetNpc(npc);
+                break;
+            }
+            case "KingActed":
+            {
+                var r = JsonSerializer.Deserialize<KingActedPayload>(stored.Payload, JsonOptions)!;
+                if (_state.Entities.Get<King>(r.Id) is { } king) king.LastActed = r.When;
+                break;
+            }
+            case "KingOverthrown":
+            {
+                var r = JsonSerializer.Deserialize<KingOverthrownPayload>(stored.Payload, JsonOptions)!;
+                Crown(r, stored.OccurredAt);
+                break;
+            }
             case "MessengerKilled":
             {
                 var r = JsonSerializer.Deserialize<MessengerKilledPayload>(stored.Payload, JsonOptions)!;
@@ -629,8 +718,11 @@ public partial class GameEngine
         _state.Entities.Register(general);
         await LogEntityRegisteredAsync(general);
         await AnnounceArrivalAsync(general);
+        await ActedAsync(king);
+        await BeginLifeAsync(general, $"I entered the service of {king.Id} as a general.");
+        await PersistChangesAsync();
 
-        return $"*{entityId}* has joined your cause at {king.Location.Name}.\n{general.Sheet.Describe()}";
+        return $"*{entityId}* has joined your cause at {king.Location.Name}.\n{general.Sheet.Background}\nThey strike you as: {await TakeMeasureAsync(king, general)}";
     }
 
     // A new game starts with an empty map; players arrive with "join".
@@ -646,6 +738,8 @@ public partial class GameEngine
                 k.Id, "King", k.FactionId, k.Location.Name, SlackUserId: k.SlackUserId)),
             General g => JsonSerializer.Serialize(new EntityRegisteredPayload(
                 g.Id, "General", g.FactionId, g.Location.Name, Sheet: g.Sheet)),
+            Lord l => JsonSerializer.Serialize(new EntityRegisteredPayload(
+                l.Id, "Lord", l.FactionId, l.Holding.Name, Sheet: l.Sheet)),
             Army a => JsonSerializer.Serialize(new EntityRegisteredPayload(
                 a.Id, "Army", a.FactionId, a.Location.Name, Size: a.Size)),
             Agent a => JsonSerializer.Serialize(new EntityRegisteredPayload(
