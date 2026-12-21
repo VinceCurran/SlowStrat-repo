@@ -6,19 +6,55 @@ using System.Text;
 namespace SlackStrategyGame.GameLogic;
 
 // What one player is allowed to see when looking at the map: who holds land (public, like
-// "show rulers") and where their own people are (private to them).
-public record MapViewer(string? FactionId, IReadOnlyList<Entity> OwnForces, IReadOnlyDictionary<string, string> RulerByFaction)
+// "show rulers"), and where units were by the last word this player had of them.
+public record MapViewer(string? FactionId, IReadOnlyList<Sighting> OwnForces, IReadOnlyList<Sighting> Rivals,
+    IReadOnlyDictionary<string, string> RulerByFaction, Map Map, GameClock Clock)
 {
     public static MapViewer For(GameState state, string? slackUserId)
     {
         var kings = state.Entities.AllOf<King>().Where(k => k.SlackUserId != GameEngine.NoPlayer).ToList();
         var me = kings.FirstOrDefault(k => k.SlackUserId == slackUserId);
-        var forces = me == null
-            ? new List<Entity>()
-            : state.Entities.All().Where(e => e is not Messenger && e.FactionId == me.FactionId).OrderBy(e => e.Type).ThenBy(e => e.Id).ToList();
+        var known = me == null
+            ? new List<Sighting>()
+            : state.Intel.KnownTo(me.FactionId).OrderBy(s => s.SubjectType).ThenBy(s => s.SubjectId).ToList();
         var rulers = kings.GroupBy(k => k.FactionId).ToDictionary(g => g.Key, g => g.First().Id);
-        return new MapViewer(me?.FactionId, forces, rulers);
+        return new MapViewer(me?.FactionId,
+            known.Where(s => s.FactionId == me?.FactionId).ToList(),
+            // Seats are public, so rival rulers aren't news.
+            known.Where(s => s.FactionId != me?.FactionId && s.SubjectType != EntityType.King).ToList(),
+            rulers, state.Map, state.Clock);
     }
+
+    // Finds a unit by its full id or bare name.
+    public static Sighting? Find(IEnumerable<Sighting> units, string name)
+    {
+        var all = units.ToList();
+        return all.FirstOrDefault(s => s.SubjectId.Equals(name, StringComparison.OrdinalIgnoreCase))
+            ?? all.FirstOrDefault(s => s.SubjectId.Split(' ', 2) is [_, var bare] && bare.Equals(name, StringComparison.OrdinalIgnoreCase));
+    }
+
+    // "General Conall (last word 2.1 game-days ago, bound for Uí Maine Lár)"
+    public string Label(Sighting s) => s.SubjectId +
+        (s.SubjectType == EntityType.Army ? $", {s.Size} strong" : "") +
+        (IsMine(s.FactionId) ? "" : $" of {s.FactionId}") +
+        (s.SubjectType == EntityType.King ? "" : $" ({News(s)})");
+
+    public string News(Sighting s)
+    {
+        var age = Clock.DaysBetween(s.SeenAt, Clock.Now);
+        return (IsMine(s.FactionId) ? "last word " : "seen ") +
+               (age < 0.05 ? "just now" : $"{age:0.#} game-days ago") +
+               (s.HeadingTo == null ? "" : IsMine(s.FactionId) ? $", bound for {s.HeadingTo}" : $", on the road to {s.HeadingTo}");
+    }
+
+    public string? Here(IEnumerable<Sighting> units, Func<Region, bool> where)
+    {
+        var here = In(units, where).Select(Label).ToList();
+        return here.Count == 0 ? null : string.Join("; ", here);
+    }
+
+    public IEnumerable<Sighting> In(IEnumerable<Sighting> units, Func<Region, bool> where) =>
+        units.Where(s => Map.GetRegion(s.RegionName) is { } r && where(r));
 
     public bool IsMine(string? factionId) => factionId != null && factionId == FactionId;
 
@@ -26,13 +62,11 @@ public record MapViewer(string? FactionId, IReadOnlyList<Entity> OwnForces, IRea
         factionId == null ? "unclaimed"
         : IsMine(factionId) ? "yours"
         : RulerByFaction.TryGetValue(factionId, out var king) ? $"{king}'s" : factionId;
-
-    public IEnumerable<Entity> ForcesIn(Func<Region, bool> where) => OwnForces.Where(e => where(e.Location));
 }
 
 public static class MapRenderer
 {
-    private const int CellWidth = 6;
+    private const int CellWidth = 7;
 
     public static string RenderMap(Map map, MapViewer viewer)
     {
@@ -51,15 +85,16 @@ public static class MapRenderer
             {
                 if (!byCell.TryGetValue((r, c), out var p)) { line.Append(' ', CellWidth); continue; }
                 var held = p.AllTCs().Any(tc => viewer.IsMine(tc.OwnedByFactionId));
-                var forces = viewer.ForcesIn(l => l.ParentTuath?.Province == p).Any();
-                var cell = (held ? $"[{p.Abbrev}]" : $" {p.Abbrev} ") + (forces ? "•" : "");
+                var forces = viewer.In(viewer.OwnForces, l => l.ParentTuath?.Province == p).Any();
+                var rivals = viewer.In(viewer.Rivals, l => l.ParentTuath?.Province == p).Any();
+                var cell = (held ? $"[{p.Abbrev}]" : $" {p.Abbrev} ") + (forces ? "•" : "") + (rivals ? "!" : "");
                 line.Append(cell.PadRight(CellWidth));
             }
             sb.AppendLine(line.ToString().TrimEnd());
         }
         sb.AppendLine("```");
         if (viewer.FactionId != null)
-            sb.AppendLine("_[ABC] you hold land there   • your people are there_");
+            sb.AppendLine("_[ABC] you hold land there   • your people were last reported there   ! rivals were last seen there_");
         sb.AppendLine();
 
         foreach (var p in provinces.OrderBy(p => p.GridRow).ThenBy(p => p.GridCol))
@@ -71,9 +106,17 @@ public static class MapRenderer
         if (viewer.OwnForces.Count > 0)
         {
             sb.AppendLine();
-            sb.AppendLine("*Your people:*");
-            foreach (var e in viewer.OwnForces)
-                sb.AppendLine($"• {e.Id} at {Where(e.Location)}");
+            sb.AppendLine("*Your people, by their last reports:*");
+            foreach (var s in viewer.OwnForces)
+                sb.AppendLine(Line(s, viewer));
+        }
+
+        if (viewer.Rivals.Count > 0)
+        {
+            sb.AppendLine();
+            sb.AppendLine("*Rivals, where they were last seen:*");
+            foreach (var s in viewer.Rivals)
+                sb.AppendLine(Line(s, viewer));
         }
 
         sb.AppendLine();
@@ -90,9 +133,8 @@ public static class MapRenderer
         sb.AppendLine("Tuatha:");
         foreach (var tuath in province.Tuatha)
         {
-            var here = viewer.ForcesIn(l => l.ParentTuath == tuath).Select(e => e.Id).ToList();
             sb.AppendLine($"• {tuath.Name}: {tuath.TrichaCeata.Count} tricha cét, {TuathHolder(tuath, viewer)}" +
-                          (here.Count > 0 ? $". Here: {string.Join(", ", here)}" : ""));
+                          Presence(viewer, l => l.ParentTuath == tuath));
         }
         return sb.ToString().TrimEnd();
     }
@@ -105,9 +147,8 @@ public static class MapRenderer
         sb.AppendLine("Tricha cét:");
         foreach (var tc in tuath.TrichaCeata)
         {
-            var here = viewer.ForcesIn(l => l == tc).Select(e => e.Id).ToList();
             sb.AppendLine($"• {tc.Name} ({tc.Terrain}), {viewer.Holder(tc.OwnedByFactionId)}" +
-                          (here.Count > 0 ? $". Here: {string.Join(", ", here)}" : ""));
+                          Presence(viewer, l => l == tc));
         }
         return sb.ToString().TrimEnd();
     }
@@ -117,8 +158,8 @@ public static class MapRenderer
     {
         var sb = new StringBuilder();
         sb.AppendLine($"*{region.Name}* ({region.Terrain}), {Where(region, includeSelf: false)}. Held: {viewer.Holder(region.OwnedByFactionId)}.");
-        var here = viewer.ForcesIn(l => l == region).Select(e => e.Id).ToList();
-        if (here.Count > 0) sb.AppendLine($"Your people here: {string.Join(", ", here)}");
+        if (viewer.Here(viewer.OwnForces, l => l == region) is { } own) sb.AppendLine($"Your people here: {own}");
+        if (viewer.Here(viewer.Rivals, l => l == region) is { } rivals) sb.AppendLine($"Rivals here: {rivals}");
         sb.AppendLine();
         sb.AppendLine("Roads:");
         foreach (var (n, days) in region.Neighbors.OrderBy(kv => kv.Value).ThenBy(kv => kv.Key.Name))
@@ -150,6 +191,14 @@ public static class MapRenderer
         }
         return sb.ToString().TrimEnd();
     }
+
+    // One unit on its own line, e.g. "• General Conall (last word 2 game-days ago) at Uí Maine Lár in ..."
+    public static string Line(Sighting s, MapViewer viewer) =>
+        $"• {viewer.Label(s)} at {(viewer.Map.GetRegion(s.RegionName) is { } r ? Where(r) : s.RegionName)}";
+
+    private static string Presence(MapViewer viewer, Func<Region, bool> where) =>
+        (viewer.Here(viewer.OwnForces, where) is { } own ? $". Yours: {own}" : "") +
+        (viewer.Here(viewer.Rivals, where) is { } rivals ? $". Rivals: {rivals}" : "");
 
     private static string Days(double d) => d == 1 ? "day" : "days";
 

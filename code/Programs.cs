@@ -19,6 +19,9 @@ var builder = Host.CreateDefaultBuilder(args)
         services.AddSingleton(state);
         services.AddSingleton(clock);
         services.AddSingleton<IGameNotifier, SlackNotifier>();
+        // Optional: Claude reads each agent's character sheet. Without a key the dice decide alone.
+        if (!string.IsNullOrWhiteSpace(System.Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY")))
+            services.AddSingleton<IAgentMind, ClaudeAgentMind>();
         services.AddSingleton<GameEngine>();
 
         // Commands — add new ICommand implementations here
@@ -26,6 +29,8 @@ var builder = Host.CreateDefaultBuilder(args)
         services.AddSingleton<ICommand, OrderCommand>();
         services.AddSingleton<ICommand, SendCommand>();
         services.AddSingleton<ICommand, RecruitCommand>();
+        services.AddSingleton<ICommand, DismissCommand>();
+        services.AddSingleton<ICommand, ExpelCommand>();
         services.AddSingleton<ICommand, ShowCommand>();
         services.AddSingleton<HelpCommand>(); // not ICommand — wired via CommandDispatcher
 

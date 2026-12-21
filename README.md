@@ -33,9 +33,19 @@ Each player plays in a **private direct message with the bot**. Nobody else can 
 join Aodh                                   claim a free kingdom and become King Aodh
 recruit general Conall                      raise a general at your seat
 order General Conall to move to Uí Maine    send your general an order by messenger
-show map                                    who holds what, and where your people are
+order General Conall to report              have a general write back with where they are and who they see
+show map                                    who holds what, and where your people were last reported
+show enemies                                rival units your people have seen, where and how long ago
 show tc Ui Maine Thoir                      one place and every road out of it, with travel days
 show route to Clann Cholmain                fastest way there from your seat, leg by leg
+recruit fili Dallán                         hire a poet as your envoy (15 oz of silver)
+recruit spy Dub                             hire a spy (20 oz of silver)
+order Fili Dallán to go to King Niall and listen   send them to a rival's seat, and say how bold to be
+show agents                                 your filid and spies, their orders and their pay
+show agent Dallán                           one agent's character sheet
+show silver                                 treasury, income and wages
+expel Fili Corc                             send a rival's fili away from your seat
+dismiss Dub                                 let an agent go, once they are home
 show rulers                                 who else is playing, and where their seat is
 send King Niall: Shall we march together?   send a letter to another ruler by messenger
 help                                        every command
@@ -46,6 +56,41 @@ Place names ignore accents and case, and can be shortened as long as only one pl
 The map itself lives in [`code/Maps/ireland.json`](code/Maps/ireland.json); see [`code/Maps/README.md`](code/Maps/README.md) to change it or make another.
 
 `join` gives you an unruled tuath, preferring a province where nobody else has their seat. You can only order your own generals. A letter is delivered to the other ruler's DM when the messenger arrives, with a hint for how to reply.
+
+### What you know, and when
+
+You never see where units really are, not even your own. Everything the bot shows you is the last word that reached your seat, with its age in game-days.
+
+- Marches go one tricha cét at a time, so units can meet on the road.
+- A general writes home when they get an order to march, finish a march, or are told to `report`, and whenever they meet a rival. They also report rivals who arrive at or leave the place they're in. Each report lists everyone they can see and travels by messenger, so it's already old when you read it.
+- Rivals see you too, and write home to their own ruler.
+- Rulers see for themselves, at once, whoever comes to their own seat.
+- Orders ride to where a general last reported from. If they have moved on, the messenger follows, which takes longer than the estimate you were given.
+- Who rules which land, and where each ruler has their seat, is public.
+
+### Envoys, spies and silver
+
+Two kinds of agent gather intelligence at a rival's seat. Orders and reports travel by messenger like everything else.
+
+- A **fili** (plural *filid*) is a poet, received openly at any court. If caught prying they are sent home, and that ruler never receives them again.
+- A **spy** goes unseen, on the road and at court. If caught they are killed, and may give up your name first. You only hear once the news has travelled home.
+- A spy **at home** hunts for enemy agents at your seat, and makes catching them about twice as likely.
+
+How bold they are is part of the order. Each step also turns up everything in the steps above it.
+
+| Manner | What they can learn | Fili's pay | Spy's pay |
+|---|---|---|---|
+| at home | nothing; a spy guards your seat | 1 oz | 2 oz |
+| `courtly` | how rich the court looks, which other filid are there | 2 oz, no risk | |
+| `listen` | where that ruler's own generals and armies last reported from, and where they are bound | 2 oz | 3 oz |
+| `probe` | the size of the treasury, and which rival units that ruler knows about | 3 oz | 4 oz |
+| `spy` | letters that ruler sent or received in the last 5 game-days, and where their agents are | 5 oz | 5 oz |
+
+Pay is per game-day. You start with 40 oz of silver and get 1 oz a game-day for each tricha cét you hold. Agents stop work when you run out. An agent only learns what the court knows, so their news can be old or incomplete.
+
+**Character sheets.** Each agent has Eloquence, Guile, Wits and Loyalty (1 to 10) and a short background. The stats drive the daily dice. Agents do better in the province that fostered them.
+
+**Claude reads the sheet (optional).** With `ANTHROPIC_API_KEY` set, Claude reads the background and your exact orders once a game-day for each agent at a court. It moves the odds up or down a little and writes the opening line of their reports. The game still decides what they learn, and Claude is never told any secrets. `AgentModel` picks the model (default `claude-opus-5-6`). Orders and character sheets go to Anthropic. The game works without a key.
 
 ### Slack app settings this needs
 
@@ -82,7 +127,7 @@ GameLoopService          (ticks every second, fires due events)
     ├── MessengerArrivesEvent → recipient's Triggers fire
     │       └── MoveOrderTrigger → schedules army march + spawns ack messenger
     │
-    └── EntityArrivesEvent → entity location updated + king notified via Slack DM
+    └── EntityArrivesEvent → entity location updated, next leg scheduled, reports sent by messenger
 ```
 
 ### Core model
@@ -101,13 +146,16 @@ GameLoopService          (ticks every second, fires due events)
 | Event | Meaning |
 |---|---|
 | `MessengerArrivesEvent` | A messenger reaches their recipient and delivers the message. |
-| `EntityArrivesEvent` | A general or army completes a march and arrives at a region. |
+| `EntityArrivesEvent` | A general or army completes one leg of a march and arrives at a region. |
 
 **Triggers** — each entity holds a list of `ITrigger`. When an event fires for an entity, all matching triggers run and may schedule new events or spawn new messengers.
 
 | Trigger | Fires when | Does |
 |---|---|---|
-| `MoveOrderTrigger` | General receives a "move to X" message | Schedules march + dispatches ack messenger back to sender |
+| `MoveOrderTrigger` | General receives a "move to X" message | Starts or redirects the march + sends a report to the king |
+| `ReportOrderTrigger` | General receives a "report" message | Sends a report to the king |
+
+**Intelligence** — `GameState.Intel` holds what each ruler knows: the latest `Sighting` of each unit. A `Message` can carry a `Report` (a list of sightings), which is added to the king's knowledge when the messenger arrives. Anything shown to a player must be read from `Intel`, never from `Entities`.
 
 **Map** — a graph of `Region` nodes with weighted edges (travel time in game-days). `Map.ShortestTravelTime` uses Dijkstra to find the fastest route between any two regions.
 
@@ -148,9 +196,13 @@ Or via environment variable in Kubernetes:
 
 | EventType | When | Rebuilds |
 |---|---|---|
-| `EntityRegistered` | Entity added to the game (king, general, messenger) | Re-creates entity in registry |
+| `EntityRegistered` | Entity added to the game (king, general, messenger, fili, spy) | Re-creates entity in registry |
 | `MessengerArrived` | Messenger delivered their message | Updates messenger's location |
-| `EntityArrived` | General/army completed a march | Updates entity's location |
+| `EntityArrived` | General/army completed a leg of a march | Updates entity's location |
+| `AgentChanged` | A fili or spy got orders, was caught, or learned something | Replaces that agent's state |
+| `AgentGone` | An agent was dismissed, or word of their death got home | Removes the agent |
+| `SilverSettled` | Silver was spent, or wages changed | Sets a kingdom's balance at that moment |
+| `IntelGained` | A report reached a king, or they saw something themselves | Updates what that king knows |
 | `MessengerKilled` | Messenger intercepted | Marks messenger as dead |
 
 **Startup replay sequence:**
@@ -197,7 +249,7 @@ The game runs as a single .NET process with two concurrent background services:
 │      if EntityArrivesEvent:                                 │
 │        update entity.Location to destination                │
 │        call entity.HandleEvent()  → triggers fire           │
-│        find king of same faction → Slack DM the player      │
+│        send reports home by messenger                       │
 └─────────────────────────────────────────────────────────────┘
 
 ┌─────────────────────────────────────────────────────────────┐
@@ -312,6 +364,10 @@ code/
     Entity.cs                  Abstract base for all map entities
     King.cs / General.cs / Army.cs / Messenger.cs
     Message.cs                 Content carried by a Messenger
+    Intelligence.cs            What each ruler knows (sightings)
+    FieldReport.cs             What units see and how they write home
+    Courier.cs                 Sends messengers
+    March.cs                   Leg-by-leg marches
     ITrigger.cs                Trigger interface
     MoveOrderTrigger.cs        General responds to move orders
     GameEvent.cs               Event types (MessengerArrives, EntityArrives)

@@ -22,22 +22,47 @@ public class MessengerArrivesEvent : GameEvent
     public string MessengerId { get; }
     public Message Message { get; }
 
-    public MessengerArrivesEvent(string recipientId, string messengerId, Message message, DateTime scheduledTime, string? id = null)
+    // Where the messenger is riding to. The recipient may have left by the time they get there.
+    // Null in games saved before messengers had to find people.
+    public string? RegionName { get; }
+
+    public MessengerArrivesEvent(string recipientId, string messengerId, Message message, DateTime scheduledTime, string? id = null, string? regionName = null)
         : base(recipientId, scheduledTime, id)
     {
         MessengerId = messengerId;
         Message = message;
+        RegionName = regionName;
     }
 }
 
-// An entity (general, army) has completed a march and arrived at a region.
+// An envoy or spy has spent another game-day at a rival's court.
+public class AgentWorksEvent : GameEvent
+{
+    public AgentWorksEvent(string agentId, DateTime scheduledTime, string? id = null)
+        : base(agentId, scheduledTime, id) { }
+}
+
+// Word that a spy was caught has travelled back to the ruler they served.
+public class AgentLostNewsEvent : GameEvent
+{
+    public AgentLostNewsEvent(string agentId, DateTime scheduledTime, string? id = null)
+        : base(agentId, scheduledTime, id) { }
+}
+
+// An entity (general, army) has completed one leg of a march and arrived at a region.
 public class EntityArrivesEvent : GameEvent
 {
     public string DestinationRegionName { get; }
 
-    public EntityArrivesEvent(string entityId, string destinationRegionName, DateTime scheduledTime, string? id = null)
+    // Where the whole march ends. Null in games saved before marches were split into legs.
+    public string? FinalDestinationName { get; }
+
+    public bool IsLastLeg => FinalDestinationName == null || FinalDestinationName == DestinationRegionName;
+
+    public EntityArrivesEvent(string entityId, string destinationRegionName, DateTime scheduledTime, string? id = null, string? finalDestinationName = null)
         : base(entityId, scheduledTime, id)
     {
         DestinationRegionName = destinationRegionName;
+        FinalDestinationName = finalDestinationName;
     }
 }
