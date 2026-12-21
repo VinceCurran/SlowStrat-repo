@@ -12,7 +12,7 @@ var builder = Host.CreateDefaultBuilder(args)
     .ConfigureServices((context, services) =>
     {
         var multiplier = context.Configuration.GetValue<double>("TimeMultiplier", 1.0);
-        var map = MapLoader.Load();
+        var map = MapLoader.Load(context.Configuration.GetValue<string>("MapFile"));
         var clock = new GameClock(multiplier);
         var state = new GameState(map, clock);
 

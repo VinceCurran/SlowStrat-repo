@@ -6,9 +6,11 @@ namespace SlackStrategyGame.GameLogic;
 // Schedules the march and dispatches an acknowledgement messenger back to the sender.
 public class MoveOrderTrigger : ITrigger
 {
+    public const string Prefix = "move to ";
+
     public bool CanHandle(GameEvent gameEvent) =>
         gameEvent is MessengerArrivesEvent e &&
-        e.Message.Content.StartsWith("move to ", StringComparison.OrdinalIgnoreCase);
+        e.Message.Content.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase);
 
     public void Handle(GameEvent gameEvent, GameState state)
     {
@@ -20,9 +22,11 @@ public class MoveOrderTrigger : ITrigger
         var issuer = state.Entities.Get(arrives.Message.SenderId);
         if (issuer == null || issuer.FactionId != general.FactionId) return;
 
-        var destination = arrives.Message.Content["move to ".Length..].Trim();
-        var destRegion = state.Map.GetRegion(destination);
+        // Orders are checked and given the full place name when dispatched; the lookup here also
+        // covers orders written before that check existed.
+        var destRegion = state.Map.ResolveRegion(arrives.Message.Content[Prefix.Length..].Trim()).Region;
         if (destRegion == null) return;
+        var destination = destRegion.Name;
 
         // Schedule the march
         var marchDays = state.Map.ShortestTravelTime(general.Location, destRegion) ?? 1.0;

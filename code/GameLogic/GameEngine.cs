@@ -94,7 +94,7 @@ public class GameEngine
             if (homeland == null)
                 return "Every kingdom on the map is already ruled. Ask an admin to start a new game.";
 
-            var seat = homeland.TrichaCeata.FirstOrDefault(r => r.Name.EndsWith(" Lár")) ?? homeland.TrichaCeata[0];
+            var seat = Map.SeatOf(homeland);
             var king = new King(kingId, homeland.Name, seat, slackUserId);
             _state.Entities.Register(king);
             ClaimHomeland(king);
@@ -123,8 +123,26 @@ public class GameEngine
             if (recipient.FactionId != king.FactionId)
                 return $"{recipient.Id} does not serve you.";
 
+            // Check a march order now, so a misspelt place fails here rather than silently in the field,
+            // and write the place's full name into the order.
+            string? marchNote = null;
+            if (content.StartsWith(MoveOrderTrigger.Prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                var place = content[MoveOrderTrigger.Prefix.Length..].Trim();
+                var lookup = _state.Map.ResolveRegion(place);
+                if (lookup.Region == null) return Map.DescribeFailure(place, lookup);
+
+                var route = _state.Map.ShortestPath(recipient.Location, lookup.Region);
+                if (route == null) return $"There's no way from {recipient.Location.Name} to {lookup.Region.Name}.";
+
+                content = MoveOrderTrigger.Prefix + lookup.Region.Name;
+                marchNote = route.Days == 0
+                    ? $" {recipient.Id} is already at {lookup.Region.Name}."
+                    : $" From {recipient.Location.Name}, the march to {lookup.Region.Name} takes about {route.Days:F1} game-days.";
+            }
+
             var days = await SendMessengerAsync(king, recipient, content);
-            return $"Order dispatched. Messenger reaches {recipient.Id} in {days:F1} game-days.";
+            return $"Order dispatched. Messenger reaches {recipient.Id} in {days:F1} game-days.{marchNote}";
         }
         finally { _gate.Release(); }
     }
