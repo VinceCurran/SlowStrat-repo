@@ -7,19 +7,25 @@ namespace SlackStrategyGame.SlackBot.Commands;
 public class ShowCommand : ICommand
 {
     private readonly GameState _state;
+    private readonly GameEngine _game;
 
-    public ShowCommand(GameState state) => _state = state;
+    public ShowCommand(GameState state, GameEngine game)
+    {
+        _state = state;
+        _game = game;
+    }
 
     public string Help =>
-        "show map                    — overview of Ireland: who holds what, and where your people are\n" +
+        "show map                    — overview of Ireland: who holds what, and where your people were last reported\n" +
         "show province [name]        — a province, its tuatha and who holds them (also: show region)\n" +
         "show tuath [name]           — a tuath and its tricha cét\n" +
         "show tc [place]             — one tricha cét and every road out of it, with travel days\n" +
         "show route to [place]       — fastest way from your seat; or show route [from] to [place]\n" +
-        "show generals               — list your generals and their locations\n" +
-        "show general [name]         — full detail on a specific general\n" +
+        "show generals               — list your generals and where they last reported from\n" +
+        "show general [name]         — the latest news of one general\n" +
         "show armies                 — list your armies\n" +
-        "show army [name]            — full detail on a specific army\n" +
+        "show army [name]            — the latest news of one army\n" +
+        "show enemies                — rival generals and armies your people have seen, and where\n" +
         "show status                 — summary of your kingdom\n" +
         "show rulers                 — every ruler in the game and their seat\n" +
         "Place names ignore accents and can be shortened, e.g. *show tc ui maine thoir*.";
@@ -27,48 +33,54 @@ public class ShowCommand : ICommand
     public bool Matches(string text) =>
         text.StartsWith("show", System.StringComparison.OrdinalIgnoreCase);
 
-    public Task<string> ExecuteAsync(string userId, string text)
+    public Task<string> ExecuteAsync(string userId, string text) =>
+        _game.ReadAsync(() => Show(userId, text));
+
+    private string Show(string userId, string text)
     {
         var sub = text.Trim();
         if (sub.StartsWith("show", System.StringComparison.OrdinalIgnoreCase))
             sub = sub.Substring("show".Length).Trim();
 
         if (sub.Equals("map", System.StringComparison.OrdinalIgnoreCase))
-            return Task.FromResult(MapRenderer.RenderMap(_state.Map, MapViewer.For(_state, userId)));
+            return MapRenderer.RenderMap(_state.Map, MapViewer.For(_state, userId));
 
         if (TryArg(sub, "province", out var provinceName) || TryArg(sub, "region", out provinceName))
-            return Task.FromResult(ShowProvince(userId, provinceName));
+            return ShowProvince(userId, provinceName);
 
         if (TryArg(sub, "tuath", out var tuathName))
-            return Task.FromResult(ShowTuath(userId, tuathName));
+            return ShowTuath(userId, tuathName);
 
         if (TryArg(sub, "tc", out var place) || TryArg(sub, "place", out place))
-            return Task.FromResult(ShowPlace(userId, place));
+            return ShowPlace(userId, place);
 
         if (TryArg(sub, "route", out var route))
-            return Task.FromResult(ShowRoute(userId, route));
+            return ShowRoute(userId, route);
 
         if (sub.Equals("generals", System.StringComparison.OrdinalIgnoreCase))
-            return Task.FromResult(ShowGenerals(userId));
+            return ShowUnits(userId, EntityType.General, "generals");
 
         if (sub.StartsWith("general ", System.StringComparison.OrdinalIgnoreCase))
-            return Task.FromResult(ShowGeneral(userId, sub.Substring("general ".Length).Trim()));
+            return ShowUnit(userId, EntityType.General, "general", sub.Substring("general ".Length).Trim());
 
         if (sub.Equals("armies", System.StringComparison.OrdinalIgnoreCase))
-            return Task.FromResult(ShowArmies(userId));
+            return ShowUnits(userId, EntityType.Army, "armies");
 
         if (sub.StartsWith("army ", System.StringComparison.OrdinalIgnoreCase))
-            return Task.FromResult(ShowArmy(userId, sub.Substring("army ".Length).Trim()));
+            return ShowUnit(userId, EntityType.Army, "army", sub.Substring("army ".Length).Trim());
 
         if (sub.Equals("rulers", System.StringComparison.OrdinalIgnoreCase) ||
             sub.Equals("kings", System.StringComparison.OrdinalIgnoreCase))
-            return Task.FromResult(ShowRulers(userId));
+            return ShowRulers(userId);
+
+        if (sub.Equals("enemies", System.StringComparison.OrdinalIgnoreCase) ||
+            sub.Equals("rivals", System.StringComparison.OrdinalIgnoreCase))
+            return ShowRivals(userId);
 
         if (sub.Equals("status", System.StringComparison.OrdinalIgnoreCase))
-            return Task.FromResult(ShowStatus(userId));
+            return ShowStatus(userId);
 
-        return Task.FromResult(
-            "Unknown show command. Type *help* for the list, or try *show map*.");
+        return "Unknown show command. Type *help* for the list, or try *show map*.";
     }
 
     private static bool TryArg(string sub, string word, out string arg)
@@ -110,7 +122,7 @@ public class ShowCommand : ICommand
     private string ShowRoute(string userId, string text)
     {
         const string usage = "Usage: *show route to [place]* from your seat, or *show route [from] to [place]*. " +
-                             "[from] can be a place or one of your generals.";
+                             "[from] can be a place or one of your generals (from where they last reported).";
         string fromText, toText;
         if (text.StartsWith("to ", System.StringComparison.OrdinalIgnoreCase))
             (fromText, toText) = ("", text[3..].Trim());
@@ -131,9 +143,7 @@ public class ShowCommand : ICommand
         }
         else
         {
-            from = viewer.OwnForces.FirstOrDefault(e =>
-                       e.Id.Equals(fromText, System.StringComparison.OrdinalIgnoreCase) ||
-                       (e.Id.Split(' ', 2) is [_, var bare] && bare.Equals(fromText, System.StringComparison.OrdinalIgnoreCase)))?.Location;
+            from = MapViewer.Find(viewer.OwnForces, fromText) is { } unit ? _state.Map.GetRegion(unit.RegionName) : null;
             if (from == null)
             {
                 var fromLookup = _state.Map.ResolveRegion(fromText);
@@ -154,65 +164,45 @@ public class ShowCommand : ICommand
     private King? GetKing(string userId) =>
         _state.Entities.AllOf<King>().FirstOrDefault(k => k.SlackUserId == userId);
 
-    private string ShowGenerals(string userId)
+    private const string NotJoined = "You don't rule a kingdom yet. Type *join [name]* to claim one.";
+
+    // Everything about units below comes from reports that reached the player, never from their real positions.
+    private string ShowUnits(string userId, EntityType type, string plural)
     {
-        var king = GetKing(userId);
-        if (king == null) return "You don't rule a kingdom yet. Type *join [name]* to claim one.";
-
-        var generals = _state.Entities.AllOf<General>()
-            .Where(g => g.FactionId == king.FactionId)
-            .ToList();
-
-        return generals.Count == 0
-            ? "You have no generals."
-            : "Your generals:\n" + string.Join("\n", generals.Select(g => $"• {g.Id} — {g.Location.Name}"));
+        if (GetKing(userId) == null) return NotJoined;
+        var viewer = MapViewer.For(_state, userId);
+        var units = viewer.OwnForces.Where(s => s.SubjectType == type).ToList();
+        return units.Count == 0
+            ? $"You have no {plural}."
+            : $"Your {plural}, by their last reports:\n" + string.Join("\n", units.Select(s => MapRenderer.Line(s, viewer)));
     }
 
-    private string ShowGeneral(string userId, string name)
+    private string ShowUnit(string userId, EntityType type, string noun, string name)
     {
-        var king = GetKing(userId);
-        if (king == null) return "You don't rule a kingdom yet. Type *join [name]* to claim one.";
+        if (GetKing(userId) == null) return NotJoined;
+        var viewer = MapViewer.For(_state, userId);
+        var units = viewer.OwnForces.Where(s => s.SubjectType == type).ToList();
+        var unit = MapViewer.Find(units, name)
+            ?? units.FirstOrDefault(s => s.SubjectId.Contains(name, System.StringComparison.OrdinalIgnoreCase));
+        if (unit == null) return $"No {noun} of yours matches '{name}'.";
 
-        var general = _state.Entities.AllOf<General>()
-            .Where(g => g.FactionId == king.FactionId)
-            .FirstOrDefault(g => g.Id.Contains(name, System.StringComparison.OrdinalIgnoreCase));
-
-        if (general == null) return $"No general found matching '{name}'.";
-
-        return $"*{general.Id}*\n" +
-               $"Location: {general.Location.Name}\n" +
-               $"Faction:  {general.FactionId}";
+        return $"*{unit.SubjectId}*\n" +
+               $"Last reported at: {unit.RegionName}\n" +
+               $"News: {viewer.News(unit)}\n" +
+               (type == EntityType.Army ? $"Size: {unit.Size}\n" : "") +
+               $"Faction: {unit.FactionId}\n" +
+               (type == EntityType.General ? $"_For fresh news: order {unit.SubjectId} to report_" : "");
     }
 
-    private string ShowArmies(string userId)
+    private string ShowRivals(string userId)
     {
-        var king = GetKing(userId);
-        if (king == null) return "You don't rule a kingdom yet. Type *join [name]* to claim one.";
-
-        var armies = _state.Entities.AllOf<Army>()
-            .Where(a => a.FactionId == king.FactionId)
-            .ToList();
-
-        return armies.Count == 0
-            ? "You have no armies."
-            : "Your armies:\n" + string.Join("\n", armies.Select(a => $"• {a.Id} — {a.Location.Name} (size: {a.Size})"));
-    }
-
-    private string ShowArmy(string userId, string name)
-    {
-        var king = GetKing(userId);
-        if (king == null) return "You don't rule a kingdom yet. Type *join [name]* to claim one.";
-
-        var army = _state.Entities.AllOf<Army>()
-            .Where(a => a.FactionId == king.FactionId)
-            .FirstOrDefault(a => a.Id.Contains(name, System.StringComparison.OrdinalIgnoreCase));
-
-        if (army == null) return $"No army found matching '{name}'.";
-
-        return $"*{army.Id}*\n" +
-               $"Location: {army.Location.Name}\n" +
-               $"Size:     {army.Size}\n" +
-               $"Faction:  {army.FactionId}";
+        if (GetKing(userId) == null) return NotJoined;
+        var viewer = MapViewer.For(_state, userId);
+        return viewer.Rivals.Count == 0
+            ? "None of your people have reported seeing a rival's forces."
+            : "*Rivals, where they were last seen:*\n" + string.Join("\n", viewer.Rivals
+                .OrderByDescending(s => s.SeenAt)
+                .Select(s => MapRenderer.Line(s, viewer) + (s.ReportedBy == null ? "" : $", reported by {s.ReportedBy}")));
     }
 
     // Public knowledge: who rules where. Nothing about armies or generals.

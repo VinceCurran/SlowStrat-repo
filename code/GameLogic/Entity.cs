@@ -10,6 +10,10 @@ public abstract class Entity
     public EntityType Type { get; }
     public string FactionId { get; }
     public Region Location { get; set; }
+    // The leg of road the unit is on, or null if standing still. Until it reaches
+    // the next tricha cét it still counts as being in Location, and can be met there.
+    public EntityArrivesEvent? March { get; set; }
+
     public List<ITrigger> Triggers { get; } = new();
 
     protected Entity(string id, EntityType type, string factionId, Region location)

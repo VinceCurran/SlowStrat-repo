@@ -13,7 +13,7 @@
 - `code/Programs.cs` is the host entrypoint; it wires up the game engine, Slack bot, and event store.
 - Game state can run with `InMemoryEventStore` locally or `PostgresEventStore` in production.
 - `infra-aws/` and `infra-oci/` contain Terraform for cloud deployment.
-- The repo does not appear to have a dedicated test project.
+- Tests are in `tests/SlowStrat.Tests` (xUnit): `dotnet test tests/SlowStrat.Tests`.
 
 ## Build and run
 
