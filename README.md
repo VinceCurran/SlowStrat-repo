@@ -34,6 +34,12 @@ join Aodh                                   claim a free kingdom and become King
 recruit general Conall                      raise a general at your seat
 order General Conall to move to Uí Maine    send your general an order by messenger
 order General Conall to report              have a general write back with where they are and who they see
+order General Conall to report on Lord Cathal   ask what they make of someone (they may be wrong, or lying)
+order Lord Cathal to come to court          bring one of your people to your seat
+judge Lord Cathal                           take the measure of someone who is at your seat
+send Lord Cathal: I rule in your favour     write to one of your own people
+grant 5 to Lord Cathal                      send silver by messenger
+show court                                  everyone who serves you, and when you last exchanged letters
 order General Conall to intercept messengers at Uí Maine   stop messengers by force, an act of aggression
 show map                                    who holds what, and where your people were last reported
 show enemies                                rival units your people have seen, where and how long ago
@@ -44,7 +50,7 @@ recruit spy Dub                             hire a spy (20 oz of silver)
 order Fili Dallán to go to King Niall and listen   send them to a rival's seat, and say how bold to be
 order Spy Dub to embed in Uí Maine           have a spy live in a settlement and intercept messengers
 show agents                                 your filid and spies, their orders and their pay
-show agent Dallán                           one agent's character sheet
+show agent Dallán                           one agent's background, orders and letters
 show silver                                 treasury, income and wages
 expel Fili Corc                             send a rival's fili away from your seat
 dismiss Dub                                 let an agent go, once they are home
@@ -91,14 +97,16 @@ How bold they are is part of the order. Each step at a court also turns up every
 
 Pay is per game-day. You start with 40 oz of silver and get 1 oz a game-day for each tricha cét you hold. Agents stop work when you run out. An agent only learns what the court knows, so their news can be old or incomplete.
 
-**Character sheets.** Generals, filid, spies and messengers all have a written background and four attributes from 1 to 10:
+**Character sheets.** Lords, generals, filid, spies and messengers all have a written background, a personality and six attributes from 1 to 10. You are told the background. The rest you have to judge for yourself, and you can be wrong (see *Your people* below).
 
 | Attribute | What it does |
 |---|---|
 | Charisma | Gets a fili's hosts talking. Helps any agent pass unsuspected, and a spy hunter find informers. |
 | Intelligence | Learns more at court and gets at more messages. Matters most for rooting out spies. A sharp general at your seat helps too, and a sharp messenger is likelier to notice someone at their satchel. |
 | Guile | Learns secrets, gets at messages and avoids being caught. |
-| Loyalty | Keeps a captured spy from naming you. |
+| Loyalty | Keeps a captured spy from naming you. Makes anyone slower to resent a ruler who neglects them. |
+| Ambition | How fast neglect turns to resentment, and how readily they join a plot. |
+| Initiative | How soon they act without being told. |
 
 Agents also learn more in the province that fostered them.
 
@@ -114,7 +122,19 @@ Agents also learn more in the province that fostered them.
 
 The game doesn't track war and peace, so what happens next is up to the players.
 
-**Claude reads the sheet (optional).** With `ANTHROPIC_API_KEY` set, Claude reads the background and your exact orders once a game-day for each agent at a court. It moves the odds up or down a little and writes the opening line of their reports. The game still decides what they learn, and Claude is never told any secrets. `AgentModel` picks the model (default `claude-opus-5-6`). Orders and character sheets go to Anthropic. The game works without a key.
+### Your people have minds of their own
+
+Your kingdom comes with up to three **lords**, each holding one of its outer tricha cét. Lords, generals, filid and spies each keep a record of everything that happens to them, and decide once a game-day what to do, whether or not you are there. They write to each other, make friends, go on errands and ask for help. [`code/docs`](code/docs) has a [sample character sheet](code/docs/character-sheet.md), [who does what](code/docs/npcs.md) and [every kind of unit](code/docs/units.md).
+
+- **They ask for help**, from you and from each other: raiders, a failed harvest, a feud, a rival's soldiers, or a spy hunter closing in. Send a general, silver (`grant`) or a letter (`send`), depending on what they need. An ignored plea is remembered.
+- **They judge you by your silence.** After three to eight game-days without a word, goodwill starts to fall. In time the resentful look for allies, then demand that you rule, then march on your seat. In test runs a king who did nothing at all fell after 22 to 44 game-days, and one who wrote to somebody every four days never did.
+- **You can win them back** with letters, silver and answered pleas, right up to the fight. If you lose, the rebels' leader takes the throne, and you can `join` again under a new name.
+- **You never see their true character.** `judge` anyone at your seat, or ask one character about another. Guile hides disloyalty and ambition, Intelligence sees through it, and friends and fellow plotters shade the truth.
+- Time when the bot isn't running doesn't count against you.
+
+**Claude plays the characters (optional).** With `ANTHROPIC_API_KEY` set, Claude picks what each character does from what the rules allow that day, and writes their letters. It gets that character's sheet, situation and recent record, and nothing they wouldn't know. `NpcThoughtsPerHour` (default 60) caps the requests, and past it the dice decide.
+
+**Claude reads agents' orders (optional).** With the same key, Claude reads the background and your exact orders once a game-day for each agent at a court. It moves the odds up or down a little and writes the opening line of their reports. The game still decides what they learn, and Claude is never told any secrets. `AgentModel` picks the model (default `claude-opus-5-6`). Orders and character sheets go to Anthropic. The game works without a key.
 
 ### Slack app settings this needs
 
@@ -229,6 +249,11 @@ Or via environment variable in Kubernetes:
 | `SilverSettled` | Silver was spent, or wages changed | Sets a kingdom's balance at that moment |
 | `IntelGained` | A report reached a king, or they saw something themselves | Updates what that king knows |
 | `MessengerKilled` | Messenger intercepted | Marks messenger as dead |
+| `NpcChanged` | A character's day passed, or something changed their mind | Replaces that character's state of mind |
+| `NpcRemembers` | Something happened to a character | Adds a line to their record |
+| `KingActed` | A ruler gave an order, wrote or paid | When their people last heard of them |
+| `KingOverthrown` | A rebellion succeeded | Puts the rebels' leader on the throne |
+| `NpcGone` | A failed rebel leader fled | Removes them |
 
 **Startup replay sequence:**
 1. Load all `fired_events` in order → replay each to rebuild entity positions

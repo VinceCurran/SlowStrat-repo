@@ -27,7 +27,7 @@ public class FogOfWarTests
         var borders = string.Join(",", Enumerable.Range(0, 4).Select(i => $$"""{"from":"T{{i}} X","to":"T{{i + 1}} X"}"""));
         _state = new GameState(MapLoader.LoadFromJson($$"""{"name":"Road","provinces":[{{tuatha}}],"borders":[{{borders}}]}"""),
             new GameClock(1, _time));
-        _game = new GameEngine(_state, _inbox, _store);
+        _game = new GameEngine(_state, _inbox, _store, dice: new QuietDice());
         await _game.InitializeAsync();
     }
 
@@ -56,6 +56,10 @@ public class FogOfWarTests
             await _game.ProcessDueEventsAsync();
         }
     }
+
+    // Everything still to come, apart from the characters' own next day.
+    private async Task<IEnumerable<PendingEvent>> PendingAsync() =>
+        (await _store.LoadPendingEventsAsync()).Where(e => e.EventType != nameof(NpcThinksEvent));
 
     private Task<string> ShowAsync(string user, string what) => new ShowCommand(_state, _game).ExecuteAsync(user, "show " + what);
 
@@ -153,7 +157,7 @@ public class FogOfWarTests
         await _game.DispatchOrderAsync(Aodh, "Conall", "move to T0 X"); // caught on the first leg
         await PassDaysAsync(10);
         Assert.Equal("T0 X", _state.Entities.Get("General Conall")!.Location.Name);
-        Assert.Empty(await _store.LoadPendingEventsAsync());
+        Assert.Empty(await PendingAsync());
         Assert.DoesNotContain(_inbox.For(Aodh), m => m.Contains("arrived at T4"));
     }
 
@@ -173,7 +177,7 @@ public class FogOfWarTests
         Assert.Contains("General Brian", before.Item1);
         await StartAsync();
         Assert.Equal(before, (await ShowAsync(Aodh, "enemies"), await ShowAsync(Aodh, "generals"), await ShowAsync(Niall, "map")));
-        Assert.Empty(await _store.LoadPendingEventsAsync());
+        Assert.Empty(await PendingAsync());
     }
 
     [Fact]
@@ -218,7 +222,13 @@ public class FogOfWarTests
         Assert.Contains("at T1 X", await ShowAsync(Aodh, "generals"));
         await PassDaysAsync(9);
         Assert.Contains("at T4 X", await ShowAsync(Aodh, "generals"));
-        Assert.Empty(await _store.LoadPendingEventsAsync());
+        Assert.Empty(await PendingAsync());
+    }
+
+    // Nobody does anything on their own.
+    private sealed class QuietDice : Random
+    {
+        public override double NextDouble() => 0.99;
     }
 
     private sealed class TestClock : TimeProvider

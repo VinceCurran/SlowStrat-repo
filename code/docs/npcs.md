@@ -2,10 +2,10 @@
 
 | Who | How they arrive | Pay | What they do when told | What they do on their own |
 |---|---|---|---|---|
-| **Lord** (*flaith*) | Up to three come with your kingdom, each holding one of its outer tricha cét | none | March, report | Look after their land, ask for help with trouble, report rivals they see, write to friends, lead or join a plot |
-| **General** | `recruit general [name]`, one per kingdom | none | March, report, stop messengers by force | Patrol, go to the aid of a lord who asks, write to friends, lead or join a plot |
-| **Fili** (envoy) | `recruit fili [name]`, 15 oz | 1 to 5 oz a game-day | Visit a court: courtly, listen, probe or spy | Visit a neighbouring court, ask to come home if suspected, write to friends, join a plot |
-| **Spy** | `recruit spy [name]`, 20 oz | 2 to 5 oz a game-day | Embed at a court or settlement, or root out spies at home | Uncover plots at home, ask to come home if hunted, write to friends, join a plot |
+| **Lord** (*flaith*) | Up to three come with your kingdom, each holding one of its outer tricha cét | none | March, come to court, report, report on someone | Ask for help with trouble, report rivals they see, write to friends, defend a king they still believe in, lead or join a plot |
+| **General** | `recruit general [name]`, one per kingdom | none | March, come to court, report, report on someone, stop messengers by force | Patrol, ask for help, go to the aid of a lord who asks, write to friends, lead or join a plot |
+| **Fili** (envoy) | `recruit fili [name]`, 15 oz | 1 to 5 oz a game-day | Visit a court: courtly, listen, probe or spy. Report on someone | Visit a neighbouring court, ask to come home if suspected, write to friends, join a plot |
+| **Spy** | `recruit spy [name]`, 20 oz | 2 to 5 oz a game-day | Embed at a court or settlement, or root out spies at home. Report on someone | Uncover plots at home, ask to come home if hunted, write to friends, join a plot |
 | **Usurper king** | A successful rebel leader takes the throne | | | Answers letters, and helps their own people |
 | **Messenger** | One for each message | none | Carries it | Nothing: they have a sheet, but no will of their own |
 

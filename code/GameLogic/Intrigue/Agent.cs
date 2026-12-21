@@ -33,9 +33,8 @@ public record AgentState(
 
 // Someone who gathers intelligence at a rival's seat. A Fili is a poet, received openly at any court
 // and sent home if they overstep. A Spy lives unseen at a court or in a settlement, and dies if caught.
-public class Agent : Entity
+public class Agent : Npc
 {
-    public CharacterSheet Sheet { get; }
     public AgentState State { get; set; } = new();
     public AgentWorksEvent? NextWork { get; set; }
 
@@ -43,7 +42,7 @@ public class Agent : Entity
     public override bool IsCovert => IsSpy;
 
     public Agent(string id, EntityType type, string factionId, Region location, CharacterSheet sheet)
-        : base(id, type, factionId, location) => Sheet = sheet;
+        : base(id, type, factionId, location, sheet) { }
 
     public static string Title(EntityType type) => type == EntityType.Spy ? "Spy" : "Fili";
 

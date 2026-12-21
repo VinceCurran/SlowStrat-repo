@@ -2,7 +2,7 @@ using System.Collections.Generic;
 
 namespace SlackStrategyGame.GameLogic;
 
-public enum EntityType { King, General, Army, Messenger, Envoy, Spy }
+public enum EntityType { King, General, Army, Messenger, Envoy, Spy, Lord }
 
 public abstract class Entity
 {

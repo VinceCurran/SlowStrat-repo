@@ -63,6 +63,29 @@ public class AgentLostNewsEvent : GameEvent
         : base(agentId, scheduledTime, id) { }
 }
 
+// Another game-day has passed for a character: they take stock and decide what to do.
+public class NpcThinksEvent : GameEvent
+{
+    public NpcThinksEvent(string npcId, DateTime scheduledTime, string? id = null)
+        : base(npcId, scheduledTime, id) { }
+}
+
+// A character has had time to think over a ruler's letter, and answers it.
+public class NpcRepliesEvent : GameEvent
+{
+    public string ToId { get; }
+
+    public NpcRepliesEvent(string npcId, string toId, DateTime scheduledTime, string? id = null)
+        : base(npcId, scheduledTime, id) => ToId = toId;
+}
+
+// The rebels camped outside the king's seat make their move.
+public class RebellionEvent : GameEvent
+{
+    public RebellionEvent(string leaderId, DateTime scheduledTime, string? id = null)
+        : base(leaderId, scheduledTime, id) { }
+}
+
 // An entity (general, army) has completed one leg of a march and arrived at a region.
 public class EntityArrivesEvent : GameEvent
 {

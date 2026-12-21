@@ -21,12 +21,15 @@ public class ShowCommand : ICommand
         "show tuath [name]           — a tuath and its tricha cét\n" +
         "show tc [place]             — one tricha cét and every road out of it, with travel days\n" +
         "show route to [place]       — fastest way from your seat; or show route [from] to [place]\n" +
+        "show court                  — everyone who serves you, and when each of them last wrote\n" +
+        "show lords                  — your lords and where they last reported from\n" +
+        "show lord [name]            — one lord's background, what you have made of them, and the letters between you\n" +
         "show generals               — list your generals and where they last reported from\n" +
-        "show general [name]         — one general's character sheet and latest news\n" +
+        "show general [name]         — one general's background, what you have made of them, and latest news\n" +
         "show armies                 — list your armies\n" +
         "show army [name]            — the latest news of one army\n" +
         "show agents                 — your filid and spies: where they are, their orders and their pay\n" +
-        "show agent [name]           — one fili or spy's character sheet and latest news\n" +
+        "show agent [name]           — one fili or spy's background, what you have made of them, and latest news\n" +
         "show silver                 — your treasury, income and wages\n" +
         "show enemies                — rival generals and armies your people have seen, and where\n" +
         "show status                 — summary of your kingdom\n" +
@@ -59,6 +62,15 @@ public class ShowCommand : ICommand
 
         if (TryArg(sub, "route", out var route))
             return ShowRoute(userId, route);
+
+        if (sub.Equals("court", System.StringComparison.OrdinalIgnoreCase) || sub.Equals("people", System.StringComparison.OrdinalIgnoreCase))
+            return ShowCourt(userId);
+
+        if (sub.Equals("lords", System.StringComparison.OrdinalIgnoreCase))
+            return ShowUnits(userId, EntityType.Lord, "lords");
+
+        if (sub.StartsWith("lord ", System.StringComparison.OrdinalIgnoreCase))
+            return ShowUnit(userId, EntityType.Lord, "lord", sub.Substring("lord ".Length).Trim());
 
         if (sub.Equals("generals", System.StringComparison.OrdinalIgnoreCase))
             return ShowUnits(userId, EntityType.General, "generals");
@@ -199,12 +211,13 @@ public class ShowCommand : ICommand
         if (unit == null) return $"No {noun} of yours matches '{name}'.";
 
         return $"*{unit.SubjectId}*\n" +
-               (_state.Entities.Get<General>(unit.SubjectId) is { } general ? general.Sheet.Describe() + "\n" : "") +
+               (_state.Entities.Get<Npc>(unit.SubjectId) is { } person ? $"_{person.Sheet.Background}_\n" : "") +
                $"Last reported at: {unit.RegionName}\n" +
                $"News: {viewer.News(unit)}\n" +
                (type == EntityType.Army ? $"Size: {unit.Size}\n" : "") +
                $"Faction: {unit.FactionId}\n" +
-               (type == EntityType.General ? $"_For fresh news: order {unit.SubjectId} to report_" : "");
+               Letters(GetKing(userId)!, unit.SubjectId) +
+               (type != EntityType.Army ? $"_For fresh news: order {unit.SubjectId} to report_" : "");
     }
 
     // Orders and pay are what the player last asked for. Whether an agent is still alive to carry
@@ -232,11 +245,39 @@ public class ShowCommand : ICommand
         var seen = MapViewer.Find(viewer.OwnForces.Where(s => s.SubjectType is EntityType.Envoy or EntityType.Spy), name);
         if (seen == null || _state.Entities.Get<Agent>(seen.SubjectId) is not { } agent) return $"No fili or spy of yours is called '{name}'.";
 
-        return $"*{agent.Id}*\n{agent.Sheet.Describe()}\n" +
+        return $"*{agent.Id}*\n_{agent.Sheet.Background}_\n" +
                $"Last reported at: {seen.RegionName}\n" +
                $"News: {viewer.News(seen)}\n" +
                $"Orders: {Orders(agent)}\n" +
-               $"Pay: {agent.State.PayPerDay:0} oz of silver a game-day";
+               $"Pay: {agent.State.PayPerDay:0} oz of silver a game-day" +
+               (Letters(GetKing(userId)!, agent.Id) is { Length: > 0 } letters ? "\n" + letters.TrimEnd() : "");
+    }
+
+    private string ShowCourt(string userId)
+    {
+        if (GetKing(userId) is not { } king) return NotJoined;
+        var viewer = MapViewer.For(_state, userId);
+        var lines = viewer.OwnForces.Where(s => s.SubjectType is not (EntityType.King or EntityType.Army or EntityType.Messenger))
+            .Select(s =>
+            {
+                var written = king.Record.LastOrDefault(r => r.About == s.SubjectId);
+                return MapRenderer.Line(s, viewer) + (written == null ? "" : $"\n   Last letter between you: {Ago(written)}");
+            }).ToList();
+        return lines.Count == 0 ? "Nobody serves you yet. Start with *recruit general [name]*."
+            : "Your people, by their last reports:\n" + string.Join("\n", lines) + "\n_Write to them with: send [name]: [message]. Silver helps too: grant 5 to [name]_";
+    }
+
+    // From the king's own record, so it holds nothing the player hasn't already sent or read.
+    private string Letters(King king, string id)
+    {
+        var letters = king.Record.Where(r => r.About == id).TakeLast(6).ToList();
+        return letters.Count == 0 ? "" : "Between you lately:\n" + string.Join("\n", letters.Select(r => $"• {Ago(r)}: {r.Text}")) + "\n";
+    }
+
+    private string Ago(Memory r)
+    {
+        var days = _state.Clock.DaysBetween(r.When, _state.Clock.Now);
+        return days < 0.05 ? "just now" : $"{days:0.#} game-days ago";
     }
 
     private string Orders(Agent agent) =>
@@ -288,6 +329,7 @@ public class ShowCommand : ICommand
         var king = GetKing(userId);
         if (king == null) return "You don't rule a kingdom yet. Type *join [name]* to claim one.";
 
+        var lords    = _state.Entities.AllOf<Lord>().Count(l => l.FactionId == king.FactionId);
         var generals = _state.Entities.AllOf<General>().Count(g => g.FactionId == king.FactionId);
         var armies   = _state.Entities.AllOf<Army>().Count(a => a.FactionId == king.FactionId);
 
@@ -296,6 +338,7 @@ public class ShowCommand : ICommand
         var totalTuatha = _state.Map.AllTuatha.Count();
 
         return $"*{king.FactionId}*\n" +
+               $"Lords:    {lords}\n" +
                $"Generals: {generals}\n" +
                $"Armies:   {armies}\n" +
                $"Tuatha:   {ownedTuatha}/{totalTuatha}\n" +

@@ -50,9 +50,12 @@ public partial class GameEngine
             await LogEntityRegisteredAsync(agent);
             await SetStateAsync(agent, agent.State with { PayPerDay = Agent.Pay(type, Stance.Home) });
             await AnnounceArrivalAsync(agent);
+            await ActedAsync(king);
+            await BeginLifeAsync(agent, $"I entered the service of {king.Id}.");
+            await PersistChangesAsync();
 
             return $"*{id}* enters your service at {king.Location.Name} for {cost:0} oz of silver, and {agent.State.PayPerDay:0} oz a game-day while at home.\n" +
-                   $"{sheet.Describe()}\n" +
+                   $"{sheet.Background}\nThey strike you as: {await TakeMeasureAsync(king, agent)}\n" +
                    (type == EntityType.Spy
                        ? $"At home they root out enemy spies. To embed them at a rival's seat: *order {id} to go to [ruler] and spy*"
                        : $"To send them out: *order {id} to go to [ruler] and listen*");
@@ -74,6 +77,7 @@ public partial class GameEngine
                 return $"You can only dismiss {agent.Id} in person. *order {agent.Id} to come home* first.";
 
             await SettleSilverAsync(king.FactionId);
+            await ActedAsync(king);
             await RemoveAgentAsync(agent);
             return $"{agent.Id} leaves your service.";
         }
@@ -96,6 +100,7 @@ public partial class GameEngine
                     || a.Id.Split(' ', 2)[1].Equals(name, StringComparison.OrdinalIgnoreCase));
             if (fili == null) return $"No visiting fili called '{name}' is at your seat.";
 
+            await ActedAsync(king);
             await SendAwayAsync(fili, king);
             await PersistChangesAsync();
             return $"{fili.Id} of {fili.FactionId} is sent from your hall, and won't be received again.";
@@ -333,6 +338,7 @@ public partial class GameEngine
     private async Task SendAwayAsync(Agent fili, King host)
     {
         StopWork(fili);
+        await RememberAsync(fili, $"{host.Id} sent me away from court in disgrace.", host.Id);
         await SetStateAsync(fili, fili.State with
         {
             PostedTo = null, Suspicion = 0, Stance = Stance.Home, Expelled = true,
@@ -432,7 +438,7 @@ public partial class GameEngine
             || _state.Map.GetRegion(e.RegionName) is not { } here || _state.Map.GetRegion(e.TowardName) is not { } toward) return;
 
         var message = messenger.Payload;
-        var target = _state.Entities.Get(message.RecipientId);
+        var target = _state.Addressee(message.RecipientId);
         var watchers = _state.Entities.AllOf<Agent>()
             .Where(a => a.Location == here && CanIntercept(a))
             .Where(a => a.FactionId != messenger.FactionId && a.FactionId != target?.FactionId
@@ -512,11 +518,7 @@ public partial class GameEngine
         await PersistChangesAsync();
     }
 
-    private void Forget(Agent agent)
-    {
-        _state.Entities.Remove(agent.Id);
-        _state.Intel.Forget(agent.FactionId, agent.Id);
-    }
+    private void Forget(Agent agent) => ForgetNpc(agent);
 
     private record AgentChangedPayload(string AgentId, AgentState State);
     private record MessageCopiedPayload(string MessengerId, string FactionId, string RegionName, bool Noticed);

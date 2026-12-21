@@ -26,7 +26,9 @@ public static class GameEventSerializer
                     e.Message.Content,
                     e.Message.SentAt,
                     e.Message.Report,
-                    e.Message.Lineage
+                    e.Message.Lineage,
+                    Purpose = e.Message.Purpose.ToString(),
+                    e.Message.Silver
                 }
             }),
             EntityArrivesEvent e => JsonSerializer.Serialize(new
@@ -45,7 +47,8 @@ public static class GameEventSerializer
                 e.TowardName,
                 e.ScheduledTime
             }),
-            AgentWorksEvent or AgentLostNewsEvent => JsonSerializer.Serialize(new
+            NpcRepliesEvent e => JsonSerializer.Serialize(new { e.Id, e.TargetEntityId, e.ToId, e.ScheduledTime }),
+            AgentWorksEvent or AgentLostNewsEvent or NpcThinksEvent or RebellionEvent => JsonSerializer.Serialize(new
             {
                 gameEvent.Id,
                 gameEvent.TargetEntityId,
@@ -61,7 +64,8 @@ public static class GameEventSerializer
             case nameof(MessengerArrivesEvent):
             {
                 var d = JsonSerializer.Deserialize<MessengerArrivesDto>(payload, Options)!;
-                var msg = new Message(d.Message.SenderId, d.Message.RecipientId, d.Message.Content, d.Message.SentAt, d.Message.Id, d.Message.Report, d.Message.Lineage);
+                var msg = new Message(d.Message.SenderId, d.Message.RecipientId, d.Message.Content, d.Message.SentAt, d.Message.Id, d.Message.Report, d.Message.Lineage,
+                    Enum.TryParse<Purpose>(d.Message.Purpose, out var purpose) ? purpose : Purpose.None, d.Message.Silver);
                 return new MessengerArrivesEvent(d.TargetEntityId, d.MessengerId, msg, d.ScheduledTime, d.Id, d.RegionName);
             }
             case nameof(EntityArrivesEvent):
@@ -84,14 +88,30 @@ public static class GameEventSerializer
                 var d = JsonSerializer.Deserialize<AgentEventDto>(payload, Options)!;
                 return new AgentLostNewsEvent(d.TargetEntityId, d.ScheduledTime, d.Id);
             }
+            case nameof(NpcThinksEvent):
+            {
+                var d = JsonSerializer.Deserialize<AgentEventDto>(payload, Options)!;
+                return new NpcThinksEvent(d.TargetEntityId, d.ScheduledTime, d.Id);
+            }
+            case nameof(RebellionEvent):
+            {
+                var d = JsonSerializer.Deserialize<AgentEventDto>(payload, Options)!;
+                return new RebellionEvent(d.TargetEntityId, d.ScheduledTime, d.Id);
+            }
+            case nameof(NpcRepliesEvent):
+            {
+                var d = JsonSerializer.Deserialize<NpcRepliesDto>(payload, Options)!;
+                return new NpcRepliesEvent(d.TargetEntityId, d.ToId, d.ScheduledTime, d.Id);
+            }
             default:
                 throw new InvalidOperationException($"Unknown event type: {eventType}");
         }
     }
 
-    private record MessageDto(string Id, string SenderId, string RecipientId, string Content, DateTime SentAt, List<Sighting>? Report = null, List<string>? Lineage = null);
+    private record MessageDto(string Id, string SenderId, string RecipientId, string Content, DateTime SentAt, List<Sighting>? Report = null, List<string>? Lineage = null, string? Purpose = null, double Silver = 0);
     private record MessengerArrivesDto(string Id, string TargetEntityId, string MessengerId, DateTime ScheduledTime, MessageDto Message, string? RegionName = null);
     private record MessengerPassesDto(string Id, string TargetEntityId, string RegionName, string TowardName, DateTime ScheduledTime);
+    private record NpcRepliesDto(string Id, string TargetEntityId, string ToId, DateTime ScheduledTime);
     private record AgentEventDto(string Id, string TargetEntityId, DateTime ScheduledTime);
     private record EntityArrivesDto(string Id, string TargetEntityId, string DestinationRegionName, DateTime ScheduledTime, string? FinalDestinationName = null);
 }

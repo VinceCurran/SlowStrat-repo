@@ -143,7 +143,7 @@ public class IntrigueTests
         Assert.DoesNotContain("Dub", await ShowAsync(Aodh, "agents"));
         await StartAsync();
         Assert.Null(Get("Spy Dub"));
-        Assert.Empty(await _store.LoadPendingEventsAsync());
+        Assert.DoesNotContain(await _store.LoadPendingEventsAsync(), e => e.EventType != nameof(NpcThinksEvent));
     }
 
     [Fact]
@@ -322,7 +322,7 @@ public class IntrigueTests
         var hired = await _game.RecruitGeneralAsync(Aodh, "Fergus");
         Assert.Contains("Charisma", hired);
         var before = (await ShowAsync(Aodh, "general Fergus"), await ShowAsync(Niall, "general Conall")); // Conall was saved without one
-        Assert.Contains("Charisma", before.Item2);
+        Assert.Contains(_state.Entities.Get<General>("General Conall")!.Sheet.Background, before.Item2);
         await StartAsync();
         Assert.Equal(before, (await ShowAsync(Aodh, "general Fergus"), await ShowAsync(Niall, "general Conall")));
     }
@@ -334,7 +334,13 @@ public class IntrigueTests
         await LogAsync("EntityRegistered", new { Id = "Spy Old", EntityType = "Spy", FactionId = "T0", LocationName = "T0 X",
             Sheet = new { Eloquence = 7, Guile = 6, Wits = 5, Loyalty = 4, Background = "Old." } });
         await StartAsync();
-        Assert.Equal(new CharacterSheet(7, 6, 5, 4, "Old."), Get("Spy Old")!.Sheet);
+        var sheet = Get("Spy Old")!.Sheet;
+        Assert.Equal((7, 6, 5, 4, "Old."), (sheet.Charisma, sheet.Guile, sheet.Intelligence, sheet.Loyalty, sheet.Background));
+        // They get the rest once, and it stays the same.
+        Assert.InRange(sheet.Ambition, 1, 10);
+        Assert.NotEmpty(sheet.Personality);
+        await StartAsync();
+        Assert.Equal(sheet, Get("Spy Old")!.Sheet);
     }
 
     [Fact]

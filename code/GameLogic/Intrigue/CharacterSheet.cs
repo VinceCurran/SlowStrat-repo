@@ -5,7 +5,7 @@ using System.Text.Json.Serialization;
 
 namespace SlackStrategyGame.GameLogic;
 
-// Who someone is: every general, fili, spy and messenger has one. The numbers (1 to 10) drive the
+// Who someone is: every general, lord, fili, spy and messenger has one. See docs/character-sheet.md. The numbers (1 to 10) drive the
 // rules; the background is for the player and the AI. Charisma and Intelligence were first saved
 // under other names, which are kept in the log so older games still load.
 public record CharacterSheet(
@@ -14,9 +14,33 @@ public record CharacterSheet(
     [property: JsonPropertyName("Wits")] int Intelligence, // noticing what matters, and working out who is a spy
     int Loyalty,   // whether a captured spy gives up their ruler's name
     string Background,
-    string? FosteredIn = null) // a province whose people treat them as one of their own
+    string? FosteredIn = null, // a province whose people treat them as one of their own
+    int Ambition = 0,   // how fast neglect turns to resentment, and how readily they join a plot
+    int Initiative = 0, // how soon they act without being told
+    string Personality = "")
 {
-    private record Trait(string Text, int Charisma = 0, int Guile = 0, int Intelligence = 0, int Loyalty = 0);
+    private record Trait(string Text, int Charisma = 0, int Guile = 0, int Intelligence = 0, int Loyalty = 0, int Ambition = 0, int Initiative = 0);
+
+    private static readonly Trait[] Temperaments =
+    [
+        new("Patient and dutiful. Waits to be told, then does exactly what was asked.", Loyalty: 1, Ambition: -2, Initiative: -2),
+        new("Restless. Can't sit still while there is something to be done.", Initiative: 3),
+        new("Proud. Counts every slight, and expects to be asked before things are decided.", Ambition: 2),
+        new("Cautious. Sees trouble coming, and asks for help before it arrives.", Intelligence: 1, Initiative: -1),
+        new("Warm-hearted. Writes to friends often, and forgives easily.", Charisma: 1, Loyalty: 1, Ambition: -1),
+        new("A schemer. Smiles, agrees, and keeps count of who owes what.", Guile: 1, Ambition: 3),
+        new("Blunt. Says what others only think, to anyone, including the king.", Guile: -1, Initiative: 2),
+        new("Easy-going. Would rather feast than quarrel, and lets most things pass.", Charisma: 1, Ambition: -2, Initiative: -1)
+    ];
+
+    private static readonly Trait[] LordOrigins =
+    [
+        new("Holds land the family has farmed since before the saints came.", Loyalty: 1, Ambition: 1),
+        new("Won back the family's land in a lawsuit that lasted eleven years.", Intelligence: 2),
+        new("Is descended from kings, and mentions it at every feast.", Charisma: 1, Ambition: 2),
+        new("Was given land for standing by the king in a bad year.", Loyalty: 3),
+        new("Has married well three times, and is owed favours by half the province.", Charisma: 1, Guile: 1)
+    ];
 
     private static readonly Trait[] FiliOrigins =
     [
@@ -72,30 +96,53 @@ public record CharacterSheet(
             EntityType.Spy => SpyOrigins,
             EntityType.Envoy => FiliOrigins,
             EntityType.General => GeneralOrigins,
+            EntityType.Lord or EntityType.King => LordOrigins,
             _ => MessengerOrigins
         };
         var origin = origins[dice.Next(origins.Length)];
         var quirk = Quirks[dice.Next(Quirks.Length)];
         var foster = provinces.Count > 0 ? provinces[dice.Next(provinces.Count)].Name : null;
 
+        var temperament = Temperaments[dice.Next(Temperaments.Length)];
+
         int Stat(Func<Trait, int> pick, int bonus = 0) =>
-            Math.Clamp(2 + dice.Next(4) + dice.Next(4) + bonus + pick(origin) + pick(quirk), 1, 10);
+            Math.Clamp(2 + dice.Next(4) + dice.Next(4) + bonus + pick(origin) + pick(quirk) + pick(temperament), 1, 10);
 
         return new CharacterSheet(
             Stat(t => t.Charisma, type == EntityType.Envoy ? 1 : 0), Stat(t => t.Guile, spy ? 1 : 0), Stat(t => t.Intelligence), Stat(t => t.Loyalty),
             string.Join(" ", new[] { origin.Text, foster == null ? null : $"Was fostered in {foster} and still has friends there.", quirk.Text }.Where(s => s != null)),
-            foster);
+            foster, Stat(t => t.Ambition), Stat(t => t.Initiative), temperament.Text);
+    }
+
+    // Fills in what sheets saved before characters had wills of their own leave out.
+    public CharacterSheet Complete(string id)
+    {
+        if (Personality != "" && Ambition > 0 && Initiative > 0) return this;
+        var dice = new Random(Seed(id));
+        var temperament = Temperaments[dice.Next(Temperaments.Length)];
+        int Stat(int trait) => Math.Clamp(2 + dice.Next(4) + dice.Next(4) + trait, 1, 10);
+        return this with { Ambition = Stat(temperament.Ambition), Initiative = Stat(temperament.Initiative), Personality = temperament.Text };
+    }
+
+    // A temperament other than their own, for someone who hides it well.
+    public static string Disguise(CharacterSheet sheet, Random dice)
+    {
+        var others = Temperaments.Where(t => t.Text != sheet.Personality && t.Ambition <= 0).ToList();
+        return others[dice.Next(others.Count)].Text;
     }
 
     // The same person every time for the same id, so nothing needs saving. For messengers, and for
     // generals who entered service before generals had sheets.
-    public static CharacterSheet FromId(string id, EntityType type)
+    public static CharacterSheet FromId(string id, EntityType type) => Roll(type, [], new Random(Seed(id)));
+
+    private static int Seed(string id)
     {
         var seed = 17;
         foreach (var c in id) seed = unchecked(seed * 31 + c);
-        return Roll(type, [], new Random(seed));
+        return seed;
     }
 
+    // The truth, which is for the rules and the AI. Players see an Appraisal.
     public string Describe() =>
-        $"Charisma {Charisma}, Guile {Guile}, Intelligence {Intelligence}, Loyalty {Loyalty}\n_{Background}_";
+        $"Charisma {Charisma}, Guile {Guile}, Intelligence {Intelligence}, Loyalty {Loyalty}, Ambition {Ambition}, Initiative {Initiative}\n_{Background} {Personality}_";
 }

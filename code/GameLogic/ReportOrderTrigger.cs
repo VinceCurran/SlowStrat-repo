@@ -2,7 +2,7 @@ using System;
 
 namespace SlackStrategyGame.GameLogic;
 
-// Fires on a General told to "report": they write back with where they are and who they can see.
+// Fires on a general or lord told to "report": they write back with where they are and who they can see.
 public class ReportOrderTrigger : ITrigger
 {
     public const string Order = "report";
@@ -14,7 +14,7 @@ public class ReportOrderTrigger : ITrigger
     public void Handle(GameEvent gameEvent, GameState state)
     {
         var arrives = (MessengerArrivesEvent)gameEvent;
-        var general = state.Entities.Get<General>(arrives.TargetEntityId);
+        var general = state.Entities.Get<Npc>(arrives.TargetEntityId);
         var issuer = state.Entities.Get(arrives.Message.SenderId);
         if (general == null || issuer?.FactionId != general.FactionId) return;
 

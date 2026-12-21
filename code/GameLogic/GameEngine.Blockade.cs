@@ -49,7 +49,7 @@ public partial class GameEngine
     private async Task<bool> StoppedByForceAsync(Messenger messenger, Region here)
     {
         var message = messenger.Payload;
-        var target = _state.Entities.Get(message.RecipientId);
+        var target = _state.Addressee(message.RecipientId);
         var units = _state.Entities.All()
             .Where(u => u.Blockade is { } b && u.March == null && u.Location == here && b.RegionName == here.Name
                 && u.FactionId != messenger.FactionId && u.FactionId != target?.FactionId
@@ -77,8 +77,10 @@ public partial class GameEngine
             // Neither account can be stopped again by the same faction, or two blockades could go on for ever.
             string[] lineage = [.. message.Lineage, unit.FactionId];
             var text = message.Content.Length > 800 ? message.Content[..800] + "…" : message.Content;
+            if (message.Silver > 0) await SettleSilverAsync(unit.FactionId, message.Silver);
             Courier.Send(_state, unit, king, king.Location,
-                $"We stopped a messenger by force at {here.Name}, riding from {NameOfSender(message)} to {message.RecipientId}. They carried this, and it will not arrive:\n\"{text}\"",
+                $"We stopped a messenger by force at {here.Name}, riding from {NameOfSender(message)} to {message.RecipientId}. They carried this, and it will not arrive:\n\"{text}\"" +
+                (message.Silver > 0 ? $"\nThe {message.Silver:0.#} oz of silver they had with them is yours now." : ""),
                 (message.Report ?? []).Where(s => s.FactionId != unit.FactionId).Select(s => s with { ReportedBy = unit.Id }).ToList(), lineage);
             if (_state.KingOf(messenger.FactionId) is { } wronged)
                 Courier.Send(_state, messenger, wronged, wronged.Location,
